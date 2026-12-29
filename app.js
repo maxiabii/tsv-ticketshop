@@ -623,10 +623,9 @@
 
     var head = '' +
       '<div class="admin-head">' +
-        '<div><h1 style="margin-bottom:2px">Vereinsbereich</h1>' +
-        '<p class="muted" style="margin:0">TSV Reiterswiesen · Kartenvorverkauf</p></div>' +
-        '<div style="display:flex;gap:10px"><a class="btn btn-ghost btn-sm" href="#/">Zum Shop</a>' +
-        '<button class="btn btn-ghost btn-sm" data-action="logout">Abmelden</button></div>' +
+        '<div><h1>Vereinsbereich</h1>' +
+        '<p class="muted" style="margin:4px 0 0">Veranstaltungen, Bestellungen und Einlass · TSV Reiterswiesen</p></div>' +
+        '<div style="display:flex;gap:10px"><button class="btn btn-ghost btn-sm" data-action="logout">Abmelden</button></div>' +
       '</div>' +
       '<div class="tabs">' +
         '<button data-action="tab" data-tab="uebersicht" class="' + (tab === 'uebersicht' ? 'active' : '') + '">Übersicht</button>' +

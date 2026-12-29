@@ -604,3 +604,17 @@ tbody tr:hover{background:#fafbfc}
 .seat-card .tbl.rect{width:150px; height:82px}
 .seat-card .tbl.rect::before{width:118px; height:46px}
 .seat-card .tseat{width:21px; height:21px; margin:-10.5px 0 0 -10.5px; font-size:.55rem}
+
+/* Vereinsbereich: Kopf und Kacheln */
+.admin-head{padding-bottom:18px; border-bottom:1px solid var(--line); margin-bottom:22px}
+.admin-head h1{font-size:1.75rem; margin:0}
+.stats{gap:14px}
+.stat{border-radius:10px; padding:20px 22px; background:#fff}
+.stat b{font-size:1.75rem}
+.stat span{display:block; margin-top:6px}
+.tabs{margin-bottom:24px}
+
+/* Kasse: Platzzahl und Ticketart sauber in einer Zeile */
+.seat-line{align-items:center; gap:14px}
+.seat-line > span:first-child{white-space:nowrap; font-weight:600; color:var(--ink-2)}
+.seat-line select{width:180px; flex:0 0 auto}

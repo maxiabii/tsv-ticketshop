@@ -627,6 +627,46 @@
         '</div>';
     }
 
+    if (tab === 'bearbeiten') {
+      var evE = getEvent(extra);
+      if (!evE) return head + '<div class="card pad"><p class="muted" style="margin:0">Veranstaltung nicht gefunden.</p></div>';
+      if (window.__editEvId !== evE.id) {
+        typeRows = (evE.types && evE.types.length ? evE.types : [{ name: 'Eintritt', price: evE.price }]).map(function (t) { return { name: t.name, price: t.price }; });
+        window.__editEvId = evE.id;
+      }
+      var verkauft = soldCount(evE.id);
+      return head + '' +
+        '<div class="card pad" style="max-width:680px">' +
+          '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline">' +
+            '<div><h2 style="font-size:1.1rem;margin:0">Veranstaltung bearbeiten</h2>' +
+            '<p class="muted" style="margin:4px 0 0;font-size:.88rem">' + verkauft + ' Karten bereits verkauft. Bereits gekaufte Tickets behalten ihren Preis, neue Käufe zahlen den neuen.</p></div>' +
+            '<a class="btn btn-ghost btn-sm" href="#/verein/veranstaltungen">← Zurück</a>' +
+          '</div>' +
+          '<form id="eventEditForm" data-id="' + esc(evE.id) + '" class="mt">' +
+            '<div class="field"><label for="eeName">Name</label><input id="eeName" required value="' + esc(evE.name) + '"></div>' +
+            '<div class="field-row">' +
+              '<div class="field"><label for="eeDate">Datum</label><input id="eeDate" type="date" required value="' + esc(evE.date) + '"></div>' +
+              '<div class="field"><label for="eeTime">Beginn</label><input id="eeTime" type="time" required value="' + esc(evE.time) + '"></div>' +
+            '</div>' +
+            '<div class="field"><label for="eeVenue">Ort</label><input id="eeVenue" required value="' + esc(evE.venue) + '"></div>' +
+            '<div class="field"><label>Ticketarten</label><div id="typeRows"></div>' +
+              '<button type="button" class="btn btn-ghost btn-sm mt-s" data-action="type-add">+ Weitere Ticketart (z. B. Kind)</button>' +
+            '</div>' +
+            '<div class="notice" style="margin-bottom:14px">' +
+              '<strong>Schnell alle Preise ändern</strong> (z. B. zwei Tage vorher alles 2 € günstiger):' +
+              '<div class="plan-tools" style="margin-top:8px">' +
+                '<div class="ptool"><span>Betrag</span><input id="priceDelta" type="number" min="0.5" step="0.5" value="2" style="width:80px"></div>' +
+                '<button type="button" class="btn btn-ghost btn-sm" data-action="price-delta" data-dir="-1">Alle um den Betrag günstiger</button>' +
+                '<button type="button" class="btn btn-ghost btn-sm" data-action="price-delta" data-dir="1">Alle teurer</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="field"><label for="eeDesc">Beschreibung</label><textarea id="eeDesc" rows="3">' + esc(evE.desc || '') + '</textarea></div>' +
+            '<div style="display:flex;gap:10px"><button class="btn btn-primary" type="submit">Änderungen speichern</button>' +
+            '<a class="btn btn-ghost" href="#/verein/veranstaltungen">Abbrechen</a></div>' +
+          '</form>' +
+        '</div>';
+    }
+
     if (tab === 'sperren') {
       var evb = getEvent(extra);
       if (!evb) return head + '<div class="card pad"><p class="muted" style="margin:0">Veranstaltung nicht gefunden.</p></div>';
@@ -654,7 +694,8 @@
               '<td>' + fmtDate(ev.date) + '<div class="muted" style="font-size:.82rem">' + esc(ev.time) + ' Uhr</div></td>' +
               '<td class="t-right">' + eur(ev.price) + '</td>' +
               '<td class="t-right">' + sold + ' / ' + ev.capacity + '</td>' +
-              '<td class="t-right" style="white-space:nowrap"><a class="btn btn-ghost btn-sm" href="#/verein/sperren/' + ev.id + '">Plätze sperren</a> ' +
+              '<td class="t-right" style="white-space:nowrap"><a class="btn btn-ghost btn-sm" href="#/verein/bearbeiten/' + ev.id + '">Bearbeiten</a> ' +
+              '<a class="btn btn-ghost btn-sm" href="#/verein/sperren/' + ev.id + '">Plätze sperren</a> ' +
               '<a class="btn btn-ghost btn-sm" href="#/event/' + ev.id + '">Im Shop</a></td></tr>';
           }).join('') +
           '</tbody></table>' +
@@ -1188,6 +1229,19 @@
       return;
     }
 
+    if (a === 'price-delta') {
+      typeRows = readTypeRows();
+      var dir = parseInt(btn.getAttribute('data-dir'), 10) || -1;
+      var deltaEl = document.getElementById('priceDelta');
+      var delta = Math.abs(parseFloat(deltaEl ? deltaEl.value : '2') || 0);
+      typeRows = typeRows.map(function (t) {
+        return { name: t.name, price: Math.max(0, Math.round((t.price + dir * delta) * 100) / 100) };
+      });
+      renderTypeRows();
+      toast('Preise angepasst – noch speichern');
+      return;
+    }
+
     if (a === 'type-add') {
       typeRows = readTypeRows();
       if (typeRows.length >= 4) { toast('Höchstens 4 Ticketarten'); return; }
@@ -1357,6 +1411,29 @@
       [].forEach.call(form.querySelectorAll('.type-sel'), function (sel) { typeNames.push(sel.value); });
       var order = createOrder(ev, seatList, { first: first, last: last, email: email, phone: phone }, payEl ? payEl.value : 'Karte', typeNames);
       location.hash = '#/bestellung/' + order.id;
+      return;
+    }
+
+    if (form.id === 'eventEditForm') {
+      e.preventDefault();
+      var evIdE = form.getAttribute('data-id');
+      var typesE = readTypeRows().filter(function (t) { return t.name && !isNaN(t.price) && t.price >= 0; });
+      if (!typesE.length) { toast('Bitte mindestens eine Ticketart mit Preis angeben'); return; }
+      var nm = ($('#eeName').value || '').trim();
+      var dt = $('#eeDate').value, tm = $('#eeTime').value, vn = ($('#eeVenue').value || '').trim();
+      if (!nm || !dt || !tm || !vn) { toast('Bitte Name, Datum, Uhrzeit und Ort ausfüllen'); return; }
+      var elistE = events();
+      elistE.forEach(function (x) {
+        if (x.id !== evIdE) return;
+        x.name = nm; x.date = dt; x.time = tm; x.venue = vn;
+        x.desc = ($('#eeDesc').value || '').trim() || x.desc;
+        x.types = typesE;
+        x.price = typesE[0].price;
+      });
+      save(K.events, elistE);
+      window.__editEvId = null;
+      toast('Änderungen gespeichert');
+      location.hash = '#/verein/veranstaltungen';
       return;
     }
 

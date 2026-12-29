@@ -127,6 +127,26 @@
     return found;
   }
   function isBlocked(ev, i) { return !!(ev && ev.blocked && ev.blocked.indexOf(i) >= 0); }
+  function evZones(ev) {
+    return (ev && ev.zones && ev.zones.length) ? ev.zones : [{ name: 'Saal', color: '#a30f22', extra: 0 }];
+  }
+  function zoneIndex(ev, i) {
+    if (ev && ev.layout === 'tables') {
+      var hit = null;
+      tableSeats(ev).forEach(function (x) { if (x.i === i) hit = x; });
+      if (!hit) return 0;
+      var t = (ev.tables || [])[hit.t - 1];
+      return (t && t.z) || 0;
+    }
+    var pr = (ev && ev.perRow) ? ev.perRow : 12;
+    var row = Math.floor(i / pr);
+    return (ev && ev.rowZones && ev.rowZones[row]) || 0;
+  }
+  function zoneOf(ev, i) {
+    var zs = evZones(ev);
+    return zs[Math.min(zoneIndex(ev, i), zs.length - 1)] || zs[0];
+  }
+  function seatPrice(ev, type, i) { return Math.round((type.price + (zoneOf(ev, i).extra || 0)) * 100) / 100; }
   function freeSeats(ev) {
     var used = soldSeats(ev.id), free = [];
     for (var i = 0; i < ev.capacity; i++) if (!used[i] && !isBlocked(ev, i)) free.push(i);
@@ -171,8 +191,9 @@
     var total = 0;
     var tickets = seats.map(function (si, k) {
       var ty = typeOf(ev, (typeNames || [])[k] || evTypes(ev)[0].name);
-      total += ty.price;
-      return { code: newCode(), seatIndex: si, used: false, usedAt: null, type: ty.name, price: ty.price };
+      var zp = seatPrice(ev, ty, si);
+      total += zp;
+      return { code: newCode(), seatIndex: si, used: false, usedAt: null, type: ty.name, price: zp, zone: zoneOf(ev, si).name };
     });
     var order = {
       id: 'TSV-2027-' + String(seq).padStart(4, '0'),
@@ -328,8 +349,15 @@
       '</div>';
   }
 
-  function legendHtml() {
-    return '<div class="legend"><span><i></i> frei</span><span><i class="sel"></i> ausgewählt</span><span><i class="sold"></i> belegt</span></div>';
+  function legendHtml(ev) {
+    var base = '<div class="legend"><span><i></i> frei</span><span><i class="sel"></i> ausgewählt</span><span><i class="sold"></i> belegt</span>';
+    if (ev && evZones(ev).length > 1) {
+      base += evZones(ev).map(function (z) {
+        return '<span><i style="background:' + z.color + ';border-color:' + z.color + '"></i> ' + esc(z.name) +
+          (z.extra ? ' (+' + eur(z.extra) + ')' : '') + '</span>';
+      }).join('');
+    }
+    return base + '</div>';
   }
 
   function seatMapHtml(ev, mode) {
@@ -338,8 +366,10 @@
     var perRow = ev.perRow || 12;
     var rows = Math.ceil(ev.capacity / perRow);
     var html = '<div class="seatmap"><div class="stage">Bühne</div><div class="seatrows">';
+    var zsR = evZones(ev), zonedR = zsR.length > 1;
     for (var r = 0; r < rows; r++) {
-      html += '<div class="seat-row"><span class="rn">R' + (r + 1) + '</span>';
+      var zr = zsR[Math.min((ev.rowZones && ev.rowZones[r]) || 0, zsR.length - 1)];
+      html += '<div class="seat-row' + (zonedR ? ' zoned' : '') + '" style="--zc:' + zr.color + '"><span class="rn">R' + (r + 1) + '</span>';
       for (var k = 0; k < perRow; k++) {
         var i = r * perRow + k;
         if (i >= ev.capacity) break;
@@ -355,7 +385,7 @@
       html += '</div>';
     }
     html += '</div>';
-    html += legendHtml();
+    html += legendHtml(ev);
     return html + '</div>';
   }
 
@@ -368,7 +398,9 @@
       var n = mine.length;
       var rect = t.shape === 'rect';
       var freiAmTisch = mine.filter(function (x) { return !used[x.i] && !isBlocked(ev, x.i); }).length;
-      html += '<div class="tbl' + (rect ? ' rect' : '') + '" style="left:' + t.x + '%;top:' + t.y + '%">' +
+      var zsT = evZones(ev), zcT = zsT[Math.min(t.z || 0, zsT.length - 1)].color;
+      html += '<div class="tbl' + (rect ? ' rect' : '') + (zsT.length > 1 ? ' zoned' : '') +
+        '" style="left:' + t.x + '%;top:' + t.y + '%;--zc:' + zcT + '">' +
         '<button type="button" class="tbl-n" data-action="' + (mode === 'block' ? 'noop' : 'book-table') + '" data-t="' + (ti + 1) + '" title="' + (mode === 'block' ? '' : 'Ganzen Tisch buchen (' + freiAmTisch + ' frei)') + '">' +
           'Tisch<br><b>' + (ti + 1) + '</b><span class="tbl-frei">' + freiAmTisch + ' frei</span></button>';
       mine.forEach(function (x, k) {
@@ -390,7 +422,7 @@
       });
       html += '</div>';
     });
-    html += '</div>' + legendHtml();
+    html += '</div>' + legendHtml(ev);
     return html + '</div>';
   }
 
@@ -554,13 +586,15 @@
   }
 
   function seatRowsHtml(ev, seats) {
-    var types = evTypes(ev);
+    var types = evTypes(ev), multiZ = evZones(ev).length > 1;
     return seats.map(function (si) {
+      var z = zoneOf(ev, si);
       var opts = types.map(function (t) {
-        return '<option value="' + esc(t.name) + '">' + esc(t.name) + ' · ' + eur(t.price) + '</option>';
+        return '<option value="' + esc(t.name) + '">' + esc(t.name) + ' · ' + eur(seatPrice(ev, t, si)) + '</option>';
       }).join('');
-      return '<div class="summary-line seat-line"><span>' + seatLabel(si, ev).text + '</span>' +
-        (types.length > 1 ? '<select class="type-sel">' + opts + '</select>' : '<span>' + eur(types[0].price) + '</span>') + '</div>';
+      var zoneTag = multiZ ? ' <span class="zone-tag" style="--zc:' + z.color + '">' + esc(z.name) + '</span>' : '';
+      return '<div class="summary-line seat-line" data-seat="' + si + '"><span>' + seatLabel(si, ev).text + zoneTag + '</span>' +
+        (types.length > 1 ? '<select class="type-sel">' + opts + '</select>' : '<span>' + eur(seatPrice(ev, types[0], si)) + '</span>') + '</div>';
     }).join('');
   }
 
@@ -570,7 +604,11 @@
     var ev = getEvent(form.querySelector('button[type=submit]').getAttribute('data-event'));
     if (!ev) return;
     var total = 0;
-    [].forEach.call(form.querySelectorAll('.type-sel'), function (sel) { total += typeOf(ev, sel.value).price; });
+    [].forEach.call(form.querySelectorAll('.type-sel'), function (sel, idx) {
+      var seatEl = form.querySelectorAll('.seat-line')[idx];
+      var si = seatEl ? parseInt(seatEl.getAttribute('data-seat'), 10) : -1;
+      total += seatPrice(ev, typeOf(ev, sel.value), isNaN(si) ? 0 : si);
+    });
     var t = document.getElementById('coTotal'); if (t) t.textContent = eur(total);
     var b = document.getElementById('coBtn'); if (b) b.textContent = 'Jetzt kaufen · ' + eur(total);
   }
@@ -599,6 +637,7 @@
               '<span>Auf den Namen von <strong>' + esc(o.buyer.first + ' ' + o.buyer.last) + '</strong>' +
                 (o.count > 1 ? ' · Ticket ' + (ti + 1) + ' von ' + o.count : '') + '</span>' +
               (t.type ? '<span class="pill pill-soft">' + esc(t.type) + '</span>' : '') +
+              (t.zone && t.zone !== 'Saal' ? '<span class="pill pill-soft">' + esc(t.zone) + '</span>' : '') +
             '</div>' +
             '<p class="ticket-note">Bitte den QR-Code am Eingang vorzeigen. Karten sind übertragbar.</p>' +
             '<div class="ticket-demo">Demo · kein gültiges Ticket · Beispieldaten</div>' +
@@ -868,9 +907,9 @@
   }
 
   // ---------------------------------------------------------------- Saalplan-Editor (Verein)
-  var draft = { mode: 'tables', tables: [], sel: -1, perTable: 8, shape: 'round', tablesPerRow: 4, tableRows: 3, rowsCount: 4, seatsPerRow: 12 };
+  var draft = { mode: 'tables', tables: [], sel: -1, perTable: 8, shape: 'round', tablesPerRow: 4, tableRows: 3, rowsCount: 4, seatsPerRow: 12, zones: [{ name: 'Kat. 1', color: '#a30f22', extra: 0 }], rowZones: [] };
   function resetDraft() {
-    draft = { mode: 'tables', tables: [], sel: -1, perTable: 8, shape: 'round', tablesPerRow: 4, tableRows: 3, rowsCount: 4, seatsPerRow: 12 };
+    draft = { mode: 'tables', tables: [], sel: -1, perTable: 8, shape: 'round', tablesPerRow: 4, tableRows: 3, rowsCount: 4, seatsPerRow: 12, zones: [{ name: 'Kat. 1', color: '#a30f22', extra: 0 }], rowZones: [] };
     typeRows = [{ name: 'Erwachsene', price: 10 }];
   }
   function planTotal() { return draft.tables.reduce(function (n, t) { return n + t.seats; }, 0); }
@@ -895,6 +934,21 @@
         (typeRows.length > 1 ? '<button type="button" class="tr-del" data-action="type-del" data-idx="' + i + '" aria-label="Ticketart löschen">×</button>' : '') +
       '</div>';
     }).join('');
+  }
+
+  var ZONE_COLORS = ['#a30f22', '#1b4ed8', '#0f7a46'];
+  function readZones() {
+    var chips = document.querySelectorAll('#planEdit .zone-chip');
+    if (!chips.length) return draft.zones;
+    var out = [];
+    [].forEach.call(chips, function (chip, i) {
+      out.push({
+        name: (chip.querySelector('.zone-name').value || '').trim() || ('Kat. ' + (i + 1)),
+        color: draft.zones[i] ? draft.zones[i].color : ZONE_COLORS[i % 3],
+        extra: parseFloat(chip.querySelector('.zone-extra').value) || 0
+      });
+    });
+    return out;
   }
 
   function planLayout() {
@@ -951,7 +1005,10 @@
       for (var r = 0; r < Math.min(rn, 14); r++) {
         var seats = '';
         for (var k = 0; k < Math.min(sn, 26); k++) seats += '<i></i>';
-        rowsHtml += '<div class="rowprev"><span>R' + (r + 1) + '</span><div>' + seats + '</div></div>';
+        rowsHtml += '<div class="rowprev"><span>R' + (r + 1) + '</span><div>' + seats + '</div>' +
+          (draft.zones.length > 1 ? '<select data-rowzone="' + r + '">' + draft.zones.map(function (z, zi) {
+            return '<option value="' + zi + '"' + (((draft.rowZones || [])[r] || 0) === zi ? ' selected' : '') + '>' + (zi + 1) + '</option>';
+          }).join('') + '</select>' : '') + '</div>';
       }
       preview = '<div class="rowsprev">' + rowsHtml + '</div>' +
         '<p class="hint" style="margin:8px 0 0">' + rn + ' Reihen × ' + sn + ' Plätze = <strong>' + (rn * sn) + ' Plätze</strong></p>';
@@ -968,12 +1025,26 @@
         ' · ' + planTotal() + ' Plätze · Tisch mit der Maus verschieben</p>';
     }
 
+    var zonesHtml = '<div class="zone-editor">' +
+      '<span class="ze-label">Preiszonen</span>' +
+      draft.zones.map(function (z, i) {
+        return '<span class="zone-chip" style="--zc:' + z.color + '">' +
+          '<i></i><input class="zone-name" data-zi="' + i + '" value="' + esc(z.name) + '" aria-label="Name der Zone">' +
+          '<input class="zone-extra" data-zi="' + i + '" type="number" step="1" value="' + z.extra + '" aria-label="Aufpreis in Euro"><span>€</span>' +
+        '</span>';
+      }).join('') +
+      (draft.zones.length < 3 ? '<button type="button" class="btn btn-ghost btn-sm" data-action="zone-add">+ Zone</button>' : '') +
+    '</div>';
+
     var sel = (mode === 'tables' && draft.sel >= 0) ? draft.tables[draft.sel] : null;
     var selTools = sel ? '<div class="plan-tools"><div class="ptool ptool-sel"><span>Tisch ' + (draft.sel + 1) + '</span>' +
       '<div class="seg">' +
         '<button type="button" data-action="plan-tbl-shape" data-shape="round" class="' + (sel.shape === 'rect' ? '' : 'on') + '">Rund</button>' +
         '<button type="button" data-action="plan-tbl-shape" data-shape="rect" class="' + (sel.shape === 'rect' ? 'on' : '') + '">Eckig</button>' +
       '</div>' +
+      (draft.zones.length > 1 ? '<div class="seg zone-seg">' + draft.zones.map(function (z, i) {
+        return '<button type="button" data-action="plan-table-zone" data-zi="' + i + '" style="--zc:' + z.color + '" class="' + ((sel.z || 0) === i ? 'on' : '') + '">' + (i + 1) + '</button>';
+      }).join('') + '</div>' : '') +
       '<div class="stepper sm"><button type="button" data-action="plan-seat-minus">−</button><span>' + sel.seats + '</span><button type="button" data-action="plan-seat-plus">+</button></div>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-del">Tisch löschen</button></div></div>' : '';
 
@@ -987,7 +1058,7 @@
       '</div>' +
     '</div>';
 
-    box.innerHTML = gen + preview + selTools + tplTools;
+    box.innerHTML = gen + zonesHtml + preview + selTools + tplTools;
     bindPlanDrag();
   }
 
@@ -1284,6 +1355,20 @@
       return;
     }
 
+    if (a === 'zone-add') {
+      draft.zones = readZones();
+      if (draft.zones.length >= 3) return;
+      draft.zones.push({ name: 'Kat. ' + (draft.zones.length + 1), color: ZONE_COLORS[draft.zones.length % 3], extra: 0 });
+      renderPlanEditor();
+      return;
+    }
+    if (a === 'plan-table-zone') {
+      if (draft.sel < 0) return;
+      draft.tables[draft.sel].z = parseInt(btn.getAttribute('data-zi'), 10) || 0;
+      renderPlanEditor();
+      return;
+    }
+
     if (a === 'gen-plan' || a === 'gen-mixed') {
       var gv = function (id, def, lo, hi) {
         var el = document.getElementById(id);
@@ -1530,6 +1615,16 @@
   // checkout submit
   document.addEventListener('change', function (e) {
     if (e.target && e.target.classList && e.target.classList.contains('type-sel')) { recalcCheckout(); return; }
+    if (e.target && (e.target.classList.contains('zone-name') || e.target.classList.contains('zone-extra'))) {
+      draft.zones = readZones();
+      return;
+    }
+    if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-rowzone')) {
+      var rr = parseInt(e.target.getAttribute('data-rowzone'), 10);
+      draft.rowZones = draft.rowZones || [];
+      draft.rowZones[rr] = parseInt(e.target.value, 10) || 0;
+      return;
+    }
     if (e.target && e.target.id === 'evLayout') {
       var v = e.target.value;
       var cap = document.getElementById('capField'), plan = document.getElementById('planField');
@@ -1614,7 +1709,7 @@
       if (!types.length) { toast('Bitte mindestens eine Ticketart mit Preis angeben'); return; }
       var price = types[0].price;
       var layout = ($('#evLayout') ? $('#evLayout').value : 'free');
-      var tables = layout === 'tables' ? draft.tables.map(function (t) { return { x: t.x, y: t.y, seats: t.seats, shape: t.shape || 'round' }; }) : null;
+      var tables = layout === 'tables' ? draft.tables.map(function (t) { return { x: t.x, y: t.y, seats: t.seats, shape: t.shape || 'round', z: t.z || 0 }; }) : null;
       var perRow = layout === 'rows' ? Math.max(1, draft.seatsPerRow) : 12;
       var capacity = layout === 'tables' ? planTotal()
         : (layout === 'rows' ? Math.max(1, draft.rowsCount) * Math.max(1, draft.seatsPerRow) : parseInt($('#evCap').value, 10));
@@ -1632,6 +1727,8 @@
         desc: desc || 'Karten für ' + name + '.',
         layout: layout,
         perRow: perRow,
+        zones: readZones(),
+        rowZones: draft.rowZones && draft.rowZones.length ? draft.rowZones : undefined,
         types: types,
         tables: tables || undefined,
         tag: layout === 'tables' ? 'Tische mit Platznummer' : (layout === 'rows' ? 'Sitzung mit Platznummer' : 'Freie Platzwahl')

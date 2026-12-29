@@ -700,3 +700,19 @@ tbody tr:hover{background:#fafbfc}
   .ev-hero h1{font-size:1.5rem}
   .ev-hero-bar{padding:12px 22px}
 }
+
+/* Preiszonen */
+.zone-editor{display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:0 0 14px}
+.ze-label{font-size:.78rem; font-weight:650; color:var(--muted)}
+.zone-chip{display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); border-radius:8px; padding:5px 8px; background:#fff}
+.zone-chip i{width:14px; height:14px; border-radius:4px; background:var(--zc); display:block}
+.zone-chip input.zone-name{width:88px; height:30px; padding:4px 6px; font-size:.82rem}
+.zone-chip input.zone-extra{width:56px; height:30px; padding:4px 6px; font-size:.82rem; text-align:right}
+.zone-chip span{font-size:.78rem; color:var(--muted)}
+.zone-seg button.on{background:var(--zc) !important; border-color:var(--zc) !important; color:#fff}
+.rowprev select{width:56px; height:26px; padding:0 4px; font-size:.72rem}
+.tbl.zoned::before{border:2px solid var(--zc)}
+.tbl.zoned .tbl-n b{color:var(--zc)}
+.seat-row.zoned .seat{border-color:var(--zc)}
+.zone-tag{display:inline-block; margin-left:8px; font-size:.66rem; font-weight:700; letter-spacing:.06em;
+  text-transform:uppercase; color:#fff; background:var(--zc); border-radius:4px; padding:2px 6px; vertical-align:1px}

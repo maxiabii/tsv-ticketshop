@@ -1222,7 +1222,7 @@
             '<div class="step"><div class="num">1</div><div><h3>Der Shop</h3><p>Der Käufer sieht die Veranstaltung, wählt die Anzahl und bezahlt online. Kein Kartenvordrucken, kein Geld einsammeln, keine Liste am Telefon.</p></div></div>' +
             '<div class="step"><div class="num">2</div><div><h3>Das Ticket</h3><p>Direkt nach dem Kauf bekommt der Käufer seine Karten mit QR-Code – auf dem Handy oder zum Ausdrucken. Jede Karte hat eine eigene Nummer, und im QR-Code steckt eine Prüfsumme – jedes Handy kann damit prüfen, ob die Karte echt ist.</p></div></div>' +
             '<div class="step"><div class="num">3</div><div><h3>Der Vereinsbereich</h3><p>Hier legt der Verein Veranstaltungen selbst an (Name, Termin, Preis, Kartenanzahl) und sieht jederzeit, wie viele Karten weg sind und was eingenommen wurde.</p></div></div>' +
-            '<div class="step"><div class="num">4</div><div><h3>Der Einlass</h3><p>Am Eingang wird der QR-Code gescannt oder der Code eingetippt. Die Karte wird als eingelöst markiert – ein zweites Mal kommt niemand mit derselben Karte rein.</p></div></div>' +
+            '<div class="step"><div class="num">4</div><div><h3>Der Einlass</h3><p>Am Eingang wird der QR-Code gescannt oder der Code eingetippt. Die Karte wird als eingelöst markiert und ein zweites Mal abgelehnt. In dieser Demo merkt sich das der Browser am Eingang – für mehrere Türen mit gemeinsamem Stand braucht es später einen Server.</p></div></div>' +
           '</div>' +
         '</div>' +
         '<div class="card pad mt">' +

@@ -405,52 +405,81 @@
     if (!ev) return notFound();
     var free = freeSeats(ev).length, sold = soldCount(ev.id), pct = Math.round((sold / ev.capacity) * 100);
     var numbered = /Platznummer/.test(ev.tag || '');
-    var box;
+    var types = evTypes(ev);
+
+    var head = '' +
+      '<div class="card pad event-head">' +
+        '<div class="event-head-top">' +
+          '<div>' +
+            '<span class="pill pill-gold">' + esc(ev.tag || 'Freie Platzwahl') + '</span>' +
+            '<h1 class="mt-s">' + esc(ev.name) + '</h1>' +
+            '<p class="muted event-desc">' + esc(ev.desc) + '</p>' +
+            '<div class="event-badges">' +
+              '<span>Karten übertragbar</span>' +
+              '<span>Ticket sofort auf dem Handy</span>' +
+              '<span>Rückgabe bis 7 Tage vorher</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="event-facts">' +
+            fact(icon('calendar'), 'Termin', fmtDate(ev.date) + '<br>' + esc(ev.time) + ' Uhr') +
+            fact(icon('pin'), 'Ort', esc(ev.venue)) +
+            fact(icon('ticket'), 'Preis', eur(types[0].price) + ' pro Karte' + (types.length > 1 ? ' · ' + types.length + ' Ticketarten' : '')) +
+            fact(icon('seat'), 'Plätze', ev.layout === 'tables' ? 'Tische mit Platznummer' : (numbered ? 'Nummerierte Plätze' : 'Freie Platzwahl')) +
+          '</div>' +
+        '</div>' +
+        '<div class="event-progress">' +
+          '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
+          '<p class="hint" style="margin:6px 0 0">' + sold + ' von ' + ev.capacity + ' Karten verkauft · ' + free + ' noch frei</p>' +
+        '</div>' +
+      '</div>';
+
     if (free <= 0) {
-      box = '<h3>Karten kaufen</h3><div class="pill pill-red">Ausverkauft</div>';
-    } else if (numbered) {
-      box = '<h3>Platz wählen</h3>' +
-        '<p class="muted" style="font-size:.88rem;margin-bottom:12px">' + (ev.layout === 'tables' ? 'Tippe die Plätze an deinem Tisch an – bis zu 8 Karten.' : 'Tippe deine Plätze im Saalplan an – bis zu 8 Karten.') + '</p>' +
-        (evTypes(ev).length > 1 ? '<div class="typechips">' + evTypes(ev).map(function (t) {
+      return '<p class="muted" style="margin-bottom:14px"><a href="#/">← Alle Veranstaltungen</a></p>' + head +
+        '<div class="card pad" style="margin-top:20px"><h3 style="margin:0">Ausverkauft</h3>' +
+        '<p class="muted" style="margin:6px 0 0">Für diese Veranstaltung sind keine Karten mehr verfügbar.</p></div>';
+    }
+
+    var aside = '';
+    if (numbered) {
+      aside = '' +
+        '<h3>Deine Auswahl</h3>' +
+        (types.length > 1 ? '<div class="typechips">' + types.map(function (t) {
           return '<span class="typechip">' + esc(t.name) + ' · ' + eur(t.price) + '</span>';
         }).join('') + '</div>' : '') +
-        seatMapHtml(ev) +
         '<div class="total"><span>Ausgewählt</span><strong id="total">0,00 €</strong></div>' +
-        '<p class="hint" id="selInfo" style="margin-bottom:10px">Noch kein Platz gewählt.</p>' +
-        '<button class="btn btn-primary btn-block" id="toCheckout" data-action="to-checkout" data-event="' + ev.id + '" disabled>Weiter zur Kasse</button>' +
+        '<p class="hint" id="selInfo">Noch kein Platz gewählt.</p>' +
+        '<button class="btn btn-primary btn-block mt-s" id="toCheckout" data-action="to-checkout" data-event="' + ev.id + '" disabled>Weiter zur Kasse</button>' +
         trustHtml();
     } else {
-      box = '<h3>Karten kaufen</h3>' +
-        '<p class="muted" style="font-size:.88rem;margin-bottom:14px">Wähle die Anzahl. Der Preis pro Karte beträgt ' + eur(ev.price) + '.</p>' +
+      aside = '' +
+        '<h3>Karten kaufen</h3>' +
+        '<p class="muted" style="font-size:.88rem;margin-bottom:14px">Wähle die Anzahl. Preis pro Karte: ' + eur(types[0].price) + '.</p>' +
         '<label for="qty">Anzahl Karten</label>' +
         '<div class="stepper">' +
           '<button type="button" data-action="qty-minus" aria-label="weniger">−</button>' +
           '<span id="qty">1</span>' +
           '<button type="button" data-action="qty-plus" aria-label="mehr">+</button>' +
         '</div>' +
-        '<div class="total"><span>Gesamt</span><strong id="total">' + eur(ev.price) + '</strong></div>' +
+        '<div class="total"><span>Gesamt</span><strong id="total">' + eur(types[0].price) + '</strong></div>' +
         '<button class="btn btn-primary btn-block mt-s" data-action="to-checkout" data-event="' + ev.id + '">Weiter zur Kasse</button>' +
         trustHtml();
     }
 
-    return '' +
-      '<p class="muted" style="margin-bottom:14px"><a href="#/">← Alle Veranstaltungen</a></p>' +
-      '<div class="detail-grid">' +
-        '<div class="card pad detail-main">' +
-          '<span class="pill pill-gold">' + esc(ev.tag || 'Freie Platzwahl') + '</span>' +
-          '<h1 class="mt-s">' + esc(ev.name) + '</h1>' +
-          '<p class="muted">' + esc(ev.desc) + '</p>' +
-          '<div class="fact-list">' +
-            fact(icon('calendar'), 'Termin', fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr') +
-            fact(icon('pin'), 'Ort', esc(ev.venue)) +
-            fact(icon('ticket'), 'Preis', eur(ev.price) + ' pro Karte, inkl. Vorverkaufsgebühr') +
-            fact(icon('seat'), 'Plätze', ev.layout === 'tables' ? 'Tische mit Platznummer – im Saalplan auswählen' : (numbered ? 'Nummerierte Plätze – im Saalplan auswählen' : 'Freie Platzwahl im Saal')) +
-          '</div>' +
-          '<div class="progress" style="margin-top:6px"><i style="width:' + pct + '%"></i></div>' +
-          '<p class="hint">' + sold + ' von ' + ev.capacity + ' Karten verkauft · ' + free + ' noch frei</p>' +
-        '</div>' +
-        '<div class="card pad buy-box">' + box + '</div>' +
-      '</div>';
+    var left = numbered
+      ? '<div class="card pad seat-card">' +
+          '<div class="seat-card-head"><h3 style="margin:0">Saalplan</h3>' +
+          '<p class="hint" style="margin:0">' + (ev.layout === 'tables' ? 'Tippe die Plätze an deinem Tisch an' : 'Tippe deine Plätze an') + ' · bis zu 8 Karten' +
+          (ev.layout === 'tables' ? ' · Tischnummer antippen = ganzer Tisch' : '') + '</p></div>' +
+          seatMapHtml(ev) +
+        '</div>'
+      : '<div class="card pad seat-card">' +
+          '<h3 style="margin:0 0 6px">Freie Platzwahl</h3>' +
+          '<p class="muted" style="margin:0">Bei dieser Veranstaltung gibt es keine festen Plätze. Du zeigst dein Ticket am Eingang vor und suchst dir einen Platz.</p>' +
+        '</div>';
+
+    return '<p class="muted" style="margin-bottom:14px"><a href="#/">← Alle Veranstaltungen</a></p>' +
+      head +
+      '<div class="event-layout">' + left + '<aside class="card pad buy-box">' + aside + '</aside></div>';
   }
 
   function fact(ico, label, val) {

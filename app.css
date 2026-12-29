@@ -274,9 +274,9 @@ tr:last-child td{border-bottom:0}
   text-align:center; font-size:.72rem; font-weight:700; letter-spacing:.14em; text-transform:uppercase;
   padding:7px; margin-bottom:12px}
 .seatrows{max-height:330px; overflow-y:auto; overflow-x:hidden; padding-right:2px}
-.seat-row{display:flex; gap:4px; align-items:center; margin-bottom:5px}
-.seat-row .rn{width:18px; flex:0 0 auto; font-size:.68rem; color:var(--muted); text-align:right; padding-right:2px}
-.seat{width:22px; height:22px; flex:0 0 auto; padding:0; border-radius:7px; border:1px solid #ccd4e6;
+.seat-row{display:flex; gap:3px; align-items:center; margin-bottom:5px; min-width:0}
+.seat-row .rn{width:16px; flex:0 0 auto; font-size:.68rem; color:var(--muted); text-align:right; padding-right:2px}
+.seat{width:21px; height:21px; flex:0 0 auto; padding:0; border-radius:7px; border:1px solid #ccd4e6;
   background:#fff; color:#33415c; font-size:.66rem; font-weight:650; cursor:pointer; font-family:inherit;
   transition:background .1s ease, transform .06s ease}
 .seat:hover{border-color:var(--blue); background:#f4f7ff}
@@ -295,5 +295,5 @@ tr:last-child td{border-bottom:0}
 @media (max-width:820px){
   .hero{flex-direction:column; align-items:flex-start}
   .hero-crest{width:76px; order:-1}
-  .seat{width:20px; height:20px; font-size:.6rem}
+  .seat{width:19px; height:19px; font-size:.58rem}
 }

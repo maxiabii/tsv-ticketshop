@@ -434,6 +434,7 @@
         '<div class="ticket">' +
           '<div class="ticket-left">' +
             '<span class="pill pill-blue">Eintrittskarte</span>' +
+            '<div class="ticket-demo">Demo · kein gültiges Ticket · Beispieldaten</div>' +
             '<h3 class="mt-s">' + esc(ev.name) + '</h3>' +
             '<div class="ev">' + fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr · ' + esc(ev.venue) + '</div>' +
             '<div class="ticket-meta">' +

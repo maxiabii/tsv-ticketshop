@@ -916,7 +916,7 @@
     }
 
     if (tab === 'neu') {
-      body = '<div class="card pad" style="max-width:640px">' +
+      body = '<div class="card pad ev-form">' +
         '<h2 style="font-size:1.1rem">Neue Veranstaltung anlegen</h2>' +
         '<p class="muted" style="font-size:.88rem">Nach dem Speichern ist die Veranstaltung sofort im Shop sichtbar.</p>' +
         '<form id="eventForm">' +
@@ -939,7 +939,7 @@
           '</div>' +
           '<div class="field" id="capField" style="display:none"><label for="evCap">Anzahl Karten</label><input id="evCap" name="capacity" type="number" min="1" step="1" value="150"></div>' +
           '<div class="field" id="planField"><label>Saalplan</label>' +
-            '<p class="hint" style="margin:0 0 8px">Klicke in den Plan, um einen Tisch zu setzen. Die Tische heißen automatisch Tisch 1, Tisch 2, …</p>' +
+            '<p class="hint" style="margin:0 0 8px">Tisch anklicken oder mit der Maus verschieben. Die Tische heißen automatisch Tisch 1, Tisch 2, …</p>' +
             '<div id="planEdit"></div>' +
           '</div>' +
           '<div class="field"><label for="evDesc">Beschreibung</label><textarea id="evDesc" name="desc" rows="3" placeholder="Was erwartet die Gäste?"></textarea></div>' +

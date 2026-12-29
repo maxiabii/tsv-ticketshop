@@ -727,3 +727,8 @@ tbody tr:hover{background:#fafbfc}
 .trust-band strong{display:block; font-size:.95rem; color:var(--ink); margin-bottom:4px}
 .trust-band span{font-size:.84rem; color:var(--muted); line-height:1.5}
 @media (max-width:700px){.trust-band{grid-template-columns:1fr}.trust-band div{border-right:0; border-bottom:1px solid var(--line)}}
+
+/* Formular "Neue Veranstaltung": breiter, damit der Saalplan Platz hat */
+.ev-form{max-width:1120px}
+.ev-form .field-row{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+@media (max-width:900px){.ev-form .field-row{grid-template-columns:1fr}}

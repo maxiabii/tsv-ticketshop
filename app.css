@@ -162,8 +162,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--blue); box-shadow:0 0
 .pay-option{display:flex; gap:12px; align-items:center; border:1px solid var(--line); border-radius:11px; padding:13px 14px; margin-bottom:10px; cursor:pointer}
 .pay-option input{width:auto; margin:0}
 .pay-option.selected{border-color:var(--blue); background:#f5f8ff}
-.pay-option .po-main{font-weight:650; font-size:.93rem}
-.pay-option .po-sub{font-size:.78rem; color:var(--muted)}
+.pay-option .po-main{display:block; font-weight:650; font-size:.93rem}
+.pay-option .po-sub{display:block; font-size:.78rem; color:var(--muted)}
 .notice{background:#f5f8ff; border:1px solid #dbe4fb; border-radius:11px; padding:12px 14px; font-size:.85rem; color:#31406b}
 .notice-warn{background:#fff8e8; border-color:#f2dfae; color:#6b4a00}
 

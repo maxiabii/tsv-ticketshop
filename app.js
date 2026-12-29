@@ -147,7 +147,8 @@
       if (hit) return { tisch: hit.t, platz: hit.s, text: 'Tisch ' + hit.t + ' · Platz ' + hit.s, short: 'Tisch ' + hit.t + ', Platz ' + hit.s };
       return { tisch: '?', platz: i + 1, text: 'Platz ' + (i + 1), short: 'Platz ' + (i + 1) };
     }
-    var row = Math.floor(i / 12) + 1, seat = (i % 12) + 1;
+    var pr = (ev && ev.perRow) ? ev.perRow : 12;
+    var row = Math.floor(i / pr) + 1, seat = (i % pr) + 1;
     return { row: row, seat: seat, text: 'Reihe ' + row + ' · Platz ' + seat, short: 'Reihe ' + row + ', Platz ' + seat };
   }
   function allCodes() {
@@ -334,12 +335,13 @@
   function seatMapHtml(ev, mode) {
     if (ev.layout === 'tables') return tableMapHtml(ev, mode);
     var used = soldSeats(ev.id);
-    var rows = Math.ceil(ev.capacity / 12);
+    var perRow = ev.perRow || 12;
+    var rows = Math.ceil(ev.capacity / perRow);
     var html = '<div class="seatmap"><div class="stage">Bühne</div><div class="seatrows">';
     for (var r = 0; r < rows; r++) {
       html += '<div class="seat-row"><span class="rn">R' + (r + 1) + '</span>';
-      for (var k = 0; k < 12; k++) {
-        var i = r * 12 + k;
+      for (var k = 0; k < perRow; k++) {
+        var i = r * perRow + k;
         if (i >= ev.capacity) break;
         var blk = isBlocked(ev, i);
         if (mode === 'block') {
@@ -408,30 +410,28 @@
     var types = evTypes(ev);
 
     var head = '' +
-      '<div class="card pad event-head">' +
-        '<div class="event-head-top">' +
-          '<div>' +
-            '<span class="pill pill-gold">' + esc(ev.tag || 'Freie Platzwahl') + '</span>' +
-            '<h1 class="mt-s">' + esc(ev.name) + '</h1>' +
-            '<p class="muted event-desc">' + esc(ev.desc) + '</p>' +
-            '<div class="event-badges">' +
-              '<span>Karten übertragbar</span>' +
-              '<span>Ticket sofort auf dem Handy</span>' +
-              '<span>Rückgabe bis 7 Tage vorher</span>' +
+      '<section class="ev-hero">' +
+        '<div class="ev-hero-inner">' +
+          '<div class="ev-flyer">' +
+            '<img src="crest.png" alt="Wappen TSV Reiterswiesen">' +
+            '<span class="ev-flyer-date"><b>' + fmtDay(ev.date) + '</b>' + fmtMonth(ev.date) + '</span>' +
+          '</div>' +
+          '<div class="ev-hero-main">' +
+            '<span class="ev-kicker">' + esc(ev.tag || 'Freie Platzwahl') + '</span>' +
+            '<h1>' + esc(ev.name) + '</h1>' +
+            '<p class="ev-hero-desc">' + esc(ev.desc) + '</p>' +
+            '<div class="ev-hero-facts">' +
+              '<span>' + icon('calendar') + fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr</span>' +
+              '<span>' + icon('pin') + esc(ev.venue) + '</span>' +
+              '<span>' + icon('ticket') + 'ab ' + eur(types[0].price) + '</span>' +
             '</div>' +
           '</div>' +
-          '<div class="event-facts">' +
-            fact(icon('calendar'), 'Termin', fmtDate(ev.date) + '<br>' + esc(ev.time) + ' Uhr') +
-            fact(icon('pin'), 'Ort', esc(ev.venue)) +
-            fact(icon('ticket'), 'Preis', eur(types[0].price) + ' pro Karte' + (types.length > 1 ? ' · ' + types.length + ' Ticketarten' : '')) +
-            fact(icon('seat'), 'Plätze', ev.layout === 'tables' ? 'Tische mit Platznummer' : (numbered ? 'Nummerierte Plätze' : 'Freie Platzwahl')) +
-          '</div>' +
         '</div>' +
-        '<div class="event-progress">' +
+        '<div class="ev-hero-bar">' +
           '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
-          '<p class="hint" style="margin:6px 0 0">' + sold + ' von ' + ev.capacity + ' Karten verkauft · ' + free + ' noch frei</p>' +
+          '<span>' + sold + ' von ' + ev.capacity + ' verkauft · noch ' + free + ' frei</span>' +
         '</div>' +
-      '</div>';
+      '</section>';
 
     if (free <= 0) {
       return '<p class="muted" style="margin-bottom:14px"><a href="#/">← Alle Veranstaltungen</a></p>' + head +
@@ -482,6 +482,15 @@
       '<div class="event-layout">' + left + '<aside class="card pad buy-box">' + aside + '</aside></div>';
   }
 
+  function fmtDay(iso) {
+    var d = new Date(iso + 'T00:00:00');
+    return isNaN(d) ? '' : String(d.getDate()).padStart(2, '0');
+  }
+  function fmtMonth(iso) {
+    var d = new Date(iso + 'T00:00:00');
+    return isNaN(d) ? '' : d.toLocaleDateString('de-DE', { month: 'short' }).replace('.', '').toUpperCase();
+  }
+
   function fact(ico, label, val) {
     return '<div class="fact"><div class="ico">' + ico + '</div><div><b>' + label + '</b><span>' + val + '</span></div></div>';
   }
@@ -505,6 +514,7 @@
 
     return '' +
       '<p class="muted" style="margin-bottom:14px"><a href="#/event/' + ev.id + '">← Zurück zur Veranstaltung</a></p>' +
+      checkoutSteps(2) +
       '<h1>Kasse</h1>' +
       '<p class="muted" style="margin-bottom:22px">' + esc(ev.name) + ' · ' + fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr</p>' +
       '<form id="checkoutForm" class="checkout-grid" novalidate>' +
@@ -533,6 +543,14 @@
           '<p class="hint" style="text-align:center">Mit dem Kauf akzeptierst du die Bedingungen des Vereins.</p>' +
         '</div>' +
       '</form>';
+  }
+
+  function checkoutSteps(active) {
+    var steps = ['Plätze', 'Daten', 'Zahlung', 'Fertig'];
+    return '<ol class="steps-bar">' + steps.map(function (s, i) {
+      var n = i + 1;
+      return '<li class="' + (n === active ? 'now' : (n < active ? 'done' : '')) + '"><span>' + n + '</span>' + s + '</li>';
+    }).join('') + '</ol>';
   }
 
   function seatRowsHtml(ev, seats) {
@@ -595,6 +613,7 @@
     }).join('');
 
     return '' +
+      checkoutSteps(4) +
       '<div class="success-head no-print">' +
         '<div class="check-circle">✓</div>' +
         '<div><h1 style="margin-bottom:2px">Kauf abgeschlossen</h1>' +
@@ -849,9 +868,9 @@
   }
 
   // ---------------------------------------------------------------- Saalplan-Editor (Verein)
-  var draft = { tables: [], sel: -1, perTable: 8, shape: 'round' };
+  var draft = { mode: 'tables', tables: [], sel: -1, perTable: 8, shape: 'round', tablesPerRow: 4, tableRows: 3, rowsCount: 4, seatsPerRow: 12 };
   function resetDraft() {
-    draft = { tables: [], sel: -1, perTable: 8, shape: 'round' };
+    draft = { mode: 'tables', tables: [], sel: -1, perTable: 8, shape: 'round', tablesPerRow: 4, tableRows: 3, rowsCount: 4, seatsPerRow: 12 };
     typeRows = [{ name: 'Erwachsene', price: 10 }];
   }
   function planTotal() { return draft.tables.reduce(function (n, t) { return n + t.seats; }, 0); }
@@ -878,46 +897,131 @@
     }).join('');
   }
 
+  function planLayout() {
+    var sel = document.getElementById('evLayout');
+    return sel ? sel.value : 'tables';
+  }
+
+  function genTables(perRow, rowCount, seats, shape, mix) {
+    draft.tables = [];
+    for (var r = 0; r < rowCount; r++) {
+      for (var c = 0; c < perRow; c++) {
+        draft.tables.push({
+          x: Math.round(((c + 0.5) / perRow) * 1000) / 10,
+          y: Math.round(((r + 0.5) / rowCount) * 1000) / 10,
+          seats: seats,
+          shape: (mix && r % 2 === 1) ? 'rect' : shape
+        });
+      }
+    }
+    draft.sel = -1;
+  }
+
   function renderPlanEditor() {
     var box = document.getElementById('planEdit');
     if (!box) return;
-    var tables = draft.tables.map(function (x, i) {
-      return '<button type="button" class="pl-table' + (x.shape === 'rect' ? ' rect' : '') + (i === draft.sel ? ' sel' : '') +
-        '" data-action="plan-select" data-idx="' + i + '" style="left:' + x.x + '%;top:' + x.y + '%">Tisch ' + (i + 1) +
-        '<span>' + x.seats + '</span></button>';
-    }).join('');
-    var sel = draft.sel >= 0 ? draft.tables[draft.sel] : null;
-    box.innerHTML =
-      '<div class="planbox" data-action="plan-add">' +
-        (draft.tables.length ? '' : '<span class="plan-empty">In den Plan klicken, um den ersten Tisch zu setzen</span>') + tables +
-      '</div>' +
-      '<div class="plan-tools">' +
-        '<div class="ptool"><span>Plätze pro neuem Tisch</span><div class="stepper sm">' +
-          '<button type="button" data-action="plan-per-minus" aria-label="weniger">−</button><span>' + draft.perTable + '</span>' +
-          '<button type="button" data-action="plan-per-plus" aria-label="mehr">+</button></div></div>' +
-        '<div class="ptool"><span>Form neuer Tische</span><div class="seg">' +
-          '<button type="button" data-action="plan-new-shape" data-shape="round" class="' + (draft.shape === 'round' ? 'on' : '') + '">Rund</button>' +
-          '<button type="button" data-action="plan-new-shape" data-shape="rect" class="' + (draft.shape === 'rect' ? 'on' : '') + '">Eckig</button>' +
-        '</div></div>' +
-        (sel ? '<div class="ptool ptool-sel"><span>Tisch ' + (draft.sel + 1) + '</span>' +
-          '<div class="seg">' +
-            '<button type="button" data-action="plan-tbl-shape" data-shape="round" class="' + (sel.shape === 'rect' ? '' : 'on') + '">Rund</button>' +
-            '<button type="button" data-action="plan-tbl-shape" data-shape="rect" class="' + (sel.shape === 'rect' ? 'on' : '') + '">Eckig</button>' +
-          '</div>' +
-          '<div class="stepper sm">' +
-          '<button type="button" data-action="plan-seat-minus" aria-label="weniger">−</button><span>' + sel.seats + '</span>' +
-          '<button type="button" data-action="plan-seat-plus" aria-label="mehr">+</button></div>' +
-          '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-del">Tisch löschen</button></div>' : '') +
-        '<div class="ptool ptool-tpl"><span>Saalplan-Vorlage</span>' +
-          '<select id="planTpl" class="tpl-sel"><option value="">Vorlage wählen …</option>' +
-            savedPlans().map(function (p, i) { return '<option value="' + i + '">' + esc(p.name) + ' (' + p.tables.length + ' Tische)</option>'; }).join('') +
-          '</select>' +
-          '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-load">Laden</button>' +
-          '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-save">Plan als Vorlage speichern</button>' +
+    var mode = planLayout();
+
+    if (mode === 'free') {
+      box.innerHTML = '<p class="hint" style="margin:0">Freie Platzwahl: keine Plätze nötig. Der Verein gibt nur die Anzahl der Karten an.</p>';
+      return;
+    }
+
+    var gen;
+    if (mode === 'rows') {
+      gen = '<div class="gen-fields">' +
+        '<label>Reihen<input id="genRows" type="number" min="1" max="30" value="' + draft.rowsCount + '"></label>' +
+        '<label>Plätze pro Reihe<input id="genSeats" type="number" min="1" max="40" value="' + draft.seatsPerRow + '"></label>' +
+        '<button type="button" class="btn btn-dark btn-sm" data-action="gen-plan">Plan erzeugen</button>' +
+      '</div>';
+    } else {
+      gen = '<div class="gen-fields">' +
+        '<label>Tische pro Reihe<input id="genPerRow" type="number" min="1" max="10" value="' + draft.tablesPerRow + '"></label>' +
+        '<label>Reihen<input id="genRowCount" type="number" min="1" max="10" value="' + draft.tableRows + '"></label>' +
+        '<label>Plätze pro Tisch<input id="genSeatsPerTable" type="number" min="1" max="16" value="' + draft.perTable + '"></label>' +
+        '<label>Form<select id="genShape"><option value="round"' + (draft.shape === 'round' ? ' selected' : '') + '>Rund</option><option value="rect"' + (draft.shape === 'rect' ? ' selected' : '') + '>Eckig</option></select></label>' +
+        '<button type="button" class="btn btn-dark btn-sm" data-action="gen-plan">Plan erzeugen</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-action="gen-mixed">Gemischt (rund + eckig)</button>' +
+      '</div>';
+    }
+
+    var preview = '';
+    if (mode === 'rows') {
+      var rn = draft.rowsCount, sn = draft.seatsPerRow, rowsHtml = '';
+      for (var r = 0; r < Math.min(rn, 14); r++) {
+        var seats = '';
+        for (var k = 0; k < Math.min(sn, 26); k++) seats += '<i></i>';
+        rowsHtml += '<div class="rowprev"><span>R' + (r + 1) + '</span><div>' + seats + '</div></div>';
+      }
+      preview = '<div class="rowsprev">' + rowsHtml + '</div>' +
+        '<p class="hint" style="margin:8px 0 0">' + rn + ' Reihen × ' + sn + ' Plätze = <strong>' + (rn * sn) + ' Plätze</strong></p>';
+    } else {
+      var tables = draft.tables.map(function (x, i) {
+        return '<button type="button" class="pl-table' + (x.shape === 'rect' ? ' rect' : '') + (i === draft.sel ? ' sel' : '') +
+          '" data-action="plan-select" data-idx="' + i + '" style="left:' + x.x + '%;top:' + x.y + '%">Tisch ' + (i + 1) +
+          '<span>' + x.seats + '</span></button>';
+      }).join('');
+      preview = '<div class="planbox" data-action="plan-add">' +
+        (draft.tables.length ? '' : '<span class="plan-empty">Vorlage wählen oder in den Plan klicken, um einen Tisch zu setzen</span>') + tables +
         '</div>' +
         '<p class="hint" style="margin:8px 0 0">' + draft.tables.length + ' Tisch' + (draft.tables.length === 1 ? '' : 'e') +
-          ' · ' + planTotal() + ' Plätze gesamt' + (draft.tables.length ? ' · Tisch antippen, um die Plätze zu ändern' : '') + '</p>' +
-      '</div>';
+        ' · ' + planTotal() + ' Plätze · Tisch mit der Maus verschieben</p>';
+    }
+
+    var sel = (mode === 'tables' && draft.sel >= 0) ? draft.tables[draft.sel] : null;
+    var selTools = sel ? '<div class="plan-tools"><div class="ptool ptool-sel"><span>Tisch ' + (draft.sel + 1) + '</span>' +
+      '<div class="seg">' +
+        '<button type="button" data-action="plan-tbl-shape" data-shape="round" class="' + (sel.shape === 'rect' ? '' : 'on') + '">Rund</button>' +
+        '<button type="button" data-action="plan-tbl-shape" data-shape="rect" class="' + (sel.shape === 'rect' ? 'on' : '') + '">Eckig</button>' +
+      '</div>' +
+      '<div class="stepper sm"><button type="button" data-action="plan-seat-minus">−</button><span>' + sel.seats + '</span><button type="button" data-action="plan-seat-plus">+</button></div>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-del">Tisch löschen</button></div></div>' : '';
+
+    var tplTools = '<div class="plan-tools">' +
+      '<div class="ptool ptool-tpl"><span>Saalplan-Vorlage</span>' +
+        '<select id="planTpl" class="tpl-sel"><option value="">Vorlage wählen …</option>' +
+          savedPlans().map(function (p, i) { return '<option value="' + i + '">' + esc(p.name) + ' (' + p.tables.length + ' Tische)</option>'; }).join('') +
+        '</select>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-load">Laden</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-save">Als Vorlage speichern</button>' +
+      '</div>' +
+    '</div>';
+
+    box.innerHTML = gen + preview + selTools + tplTools;
+    bindPlanDrag();
+  }
+
+  // Tische mit der Maus verschieben
+  function bindPlanDrag() {
+    var box = document.querySelector('#planEdit .planbox');
+    if (!box) return;
+    var drag = null;
+    box.addEventListener('mousedown', function (e) {
+      var t = e.target.closest('.pl-table');
+      if (!t) return;
+      e.preventDefault();
+      var i = parseInt(t.getAttribute('data-idx'), 10);
+      var r = box.getBoundingClientRect();
+      drag = { i: i, r: r, moved: false };
+      draft.sel = i;
+      t.classList.add('sel');
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!drag) return;
+      var x = Math.max(6, Math.min(94, ((e.clientX - drag.r.left) / drag.r.width) * 100));
+      var y = Math.max(8, Math.min(92, ((e.clientY - drag.r.top) / drag.r.height) * 100));
+      draft.tables[drag.i].x = Math.round(x * 10) / 10;
+      draft.tables[drag.i].y = Math.round(y * 10) / 10;
+      drag.moved = true;
+      var el = box.querySelector('.pl-table[data-idx="' + drag.i + '"]');
+      if (el) { el.style.left = draft.tables[drag.i].x + '%'; el.style.top = draft.tables[drag.i].y + '%'; }
+    });
+    document.addEventListener('mouseup', function () {
+      if (!drag) return;
+      var wasMoved = drag.moved;
+      drag = null;
+      if (wasMoved) renderPlanEditor();
+    });
   }
 
   function stat(val, label) {
@@ -1180,6 +1284,30 @@
       return;
     }
 
+    if (a === 'gen-plan' || a === 'gen-mixed') {
+      var gv = function (id, def, lo, hi) {
+        var el = document.getElementById(id);
+        var n = el ? parseInt(el.value, 10) : def;
+        if (isNaN(n)) n = def;
+        return Math.max(lo, Math.min(hi, n));
+      };
+      var mode = planLayout();
+      if (mode === 'rows') {
+        draft.rowsCount = gv('genRows', 4, 1, 30);
+        draft.seatsPerRow = gv('genSeats', 12, 1, 40);
+      } else {
+        draft.tablesPerRow = gv('genPerRow', 4, 1, 10);
+        draft.tableRows = gv('genRowCount', 3, 1, 10);
+        draft.perTable = gv('genSeatsPerTable', 8, 1, 16);
+        var shEl = document.getElementById('genShape');
+        draft.shape = shEl ? shEl.value : 'round';
+        genTables(draft.tablesPerRow, draft.tableRows, draft.perTable, draft.shape, a === 'gen-mixed');
+      }
+      renderPlanEditor();
+      toast(a === 'gen-mixed' ? 'Gemischt erzeugt – Tische lassen sich verschieben' : 'Plan erzeugt – jetzt feinjustieren');
+      return;
+    }
+
     if (a === 'plan-add') {
       var pb = btn.getBoundingClientRect();
       var px = ((e.clientX - pb.left) / pb.width) * 100, py = ((e.clientY - pb.top) / pb.height) * 100;
@@ -1405,8 +1533,9 @@
     if (e.target && e.target.id === 'evLayout') {
       var v = e.target.value;
       var cap = document.getElementById('capField'), plan = document.getElementById('planField');
-      if (cap) cap.style.display = v === 'tables' ? 'none' : '';
-      if (plan) plan.style.display = v === 'tables' ? '' : 'none';
+      if (cap) cap.style.display = v === 'free' ? '' : 'none';
+      if (plan) plan.style.display = v === 'free' ? 'none' : '';
+      renderPlanEditor();
     }
   });
 
@@ -1486,7 +1615,9 @@
       var price = types[0].price;
       var layout = ($('#evLayout') ? $('#evLayout').value : 'free');
       var tables = layout === 'tables' ? draft.tables.map(function (t) { return { x: t.x, y: t.y, seats: t.seats, shape: t.shape || 'round' }; }) : null;
-      var capacity = layout === 'tables' ? planTotal() : parseInt($('#evCap').value, 10);
+      var perRow = layout === 'rows' ? Math.max(1, draft.seatsPerRow) : 12;
+      var capacity = layout === 'tables' ? planTotal()
+        : (layout === 'rows' ? Math.max(1, draft.rowsCount) * Math.max(1, draft.seatsPerRow) : parseInt($('#evCap').value, 10));
       var desc = ($('#evDesc').value || '').trim();
       if (!name || !date || !time || !venue || !(price >= 0)) return;
       if (layout === 'tables' && (!tables || !tables.length)) { toast('Bitte mindestens einen Tisch in den Saalplan setzen'); return; }
@@ -1500,6 +1631,7 @@
         price: price, capacity: capacity,
         desc: desc || 'Karten für ' + name + '.',
         layout: layout,
+        perRow: perRow,
         types: types,
         tables: tables || undefined,
         tag: layout === 'tables' ? 'Tische mit Platznummer' : (layout === 'rows' ? 'Sitzung mit Platznummer' : 'Freie Platzwahl')

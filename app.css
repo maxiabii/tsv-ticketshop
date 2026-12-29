@@ -651,3 +651,52 @@ tbody tr:hover{background:#fafbfc}
   .ticket-meta div{font-size:.95rem}
   .ticket-stub-note{font-size:.58rem}
 }
+
+/* Saalplan-Editor: Vorlagen und Zahlenfelder */
+.gen-fields{display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; margin-bottom:14px}
+.gen-fields label{display:flex; flex-direction:column; gap:5px; font-size:.78rem; color:var(--muted); font-weight:600; margin:0}
+.gen-fields input,.gen-fields select{width:110px; height:40px}
+.rowsprev{display:grid; gap:4px; background:#f7f8fb; border:1px solid var(--line); border-radius:8px; padding:14px}
+.rowprev{display:flex; align-items:center; gap:8px; font-size:.7rem; color:var(--muted)}
+.rowprev span{width:26px; text-align:right}
+.rowprev div{display:flex; gap:3px; flex-wrap:wrap}
+.rowprev i{width:12px; height:12px; border-radius:3px; background:#fff; border:1px solid #ccd4e6; display:block}
+
+/* Veranstaltungs-Kopf im Stil grosser Ticketshops */
+.ev-hero{background:linear-gradient(135deg,#7c0a19 0%,#a30f22 60%,#b8232f 100%); color:#fff;
+  border-radius:12px; overflow:hidden; box-shadow:var(--shadow-md); margin-bottom:22px}
+.ev-hero-inner{display:flex; gap:28px; padding:30px 32px; align-items:flex-start}
+.ev-flyer{width:132px; flex:0 0 auto; background:#fff; border-radius:10px; padding:14px; text-align:center;
+  display:flex; flex-direction:column; align-items:center; gap:10px}
+.ev-flyer img{width:74px; height:auto}
+.ev-flyer-date{display:flex; flex-direction:column; line-height:1; color:var(--brand-ink)}
+.ev-flyer-date b{font-size:1.9rem; font-weight:800; letter-spacing:-.03em}
+.ev-flyer-date{font-size:.72rem; letter-spacing:.12em; font-weight:700}
+.ev-hero-main{flex:1 1 auto; min-width:0}
+.ev-kicker{font-size:.7rem; letter-spacing:.16em; text-transform:uppercase; color:#ffd2d7; font-weight:700}
+.ev-hero h1{color:#fff; font-size:2.1rem; font-weight:750; letter-spacing:-.03em; margin:10px 0 8px}
+.ev-hero-desc{color:#f2d3d6; font-size:.95rem; margin:0 0 16px; max-width:640px}
+.ev-hero-facts{display:flex; gap:18px; flex-wrap:wrap; font-size:.86rem; color:#fff}
+.ev-hero-facts span{display:inline-flex; align-items:center; gap:7px}
+.ev-hero-facts svg{opacity:.75}
+.ev-hero-bar{display:flex; align-items:center; gap:14px; padding:12px 32px; background:rgba(0,0,0,.18); font-size:.8rem; color:#f6dcdf}
+.ev-hero-bar .progress{flex:1 1 auto; background:rgba(255,255,255,.22)}
+.ev-hero-bar .progress i{background:#fff}
+
+/* Fortschritt in der Kasse */
+.steps-bar{display:flex; gap:8px; list-style:none; padding:0; margin:0 0 18px; flex-wrap:wrap}
+.steps-bar li{display:flex; align-items:center; gap:8px; font-size:.82rem; color:var(--muted); font-weight:600}
+.steps-bar li span{width:22px; height:22px; border-radius:50%; border:1px solid var(--line-2); display:grid; place-items:center; font-size:.72rem}
+.steps-bar li.done span{background:#e7f6ee; border-color:#b7e6cd; color:#0f7a46}
+.steps-bar li.now{color:var(--ink)}
+.steps-bar li.now span{background:var(--brand); border-color:var(--brand); color:#fff}
+.steps-bar li + li::before{content:"›"; color:var(--line-2); margin-right:4px}
+@media (max-width:700px){
+  .ev-hero-inner{flex-direction:column; gap:16px; padding:22px}
+  .ev-flyer{width:auto; flex-direction:row; gap:14px; align-items:center; padding:10px 14px}
+  .ev-flyer img{width:44px}
+  .ev-flyer-date{flex-direction:row; align-items:baseline; gap:6px}
+  .ev-flyer-date b{font-size:1.2rem}
+  .ev-hero h1{font-size:1.5rem}
+  .ev-hero-bar{padding:12px 22px}
+}

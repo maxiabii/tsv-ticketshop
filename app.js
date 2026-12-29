@@ -539,18 +539,20 @@
       return '' +
         '<div class="ticket">' +
           '<div class="ticket-left">' +
-            '<span class="pill pill-blue">Eintrittskarte</span>' +
-            (t.type ? ' <span class="pill pill-soft">' + esc(t.type) + '</span>' : '') +
-            '<div class="ticket-demo">Demo · kein gültiges Ticket · Beispieldaten</div>' +
-            '<h3 class="mt-s">' + esc(ev.name) + '</h3>' +
+            '<div class="ticket-brand"><img src="crest.png" alt="Wappen TSV Reiterswiesen"><span>TSV Reiterswiesen · Eintrittskarte</span></div>' +
+            '<h3>' + esc(ev.name) + '</h3>' +
             '<div class="ev">' + fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr · ' + esc(ev.venue) + '</div>' +
             '<div class="ticket-meta">' +
               '<div><b>' + k1 + '</b>' + v1 + '</div>' +
-              '<div><b>' + k2 + '</b>' + v2 + '</div>' +
+              '<div><b>Platz</b>' + v2 + '</div>' +
               '<div><b>Preis</b>' + eur(t.price != null ? t.price : o.unit) + '</div>' +
               '<div><b>Bestellung</b>' + esc(o.id) + '</div>' +
             '</div>' +
-            '<p class="hint" style="margin-top:14px">Auf den Namen von ' + esc(o.buyer.first + ' ' + o.buyer.last) + ' gebucht. Vorzeigen am Eingang – fertig.</p>' +
+            '<div class="ticket-holder">' +
+              '<span>Auf den Namen von <strong>' + esc(o.buyer.first + ' ' + o.buyer.last) + '</strong></span>' +
+              (t.type ? '<span class="pill pill-soft">' + esc(t.type) + '</span>' : '') +
+            '</div>' +
+            '<div class="ticket-demo">Demo · kein gültiges Ticket · Beispieldaten</div>' +
           '</div>' +
           '<div class="ticket-right">' +
             qrSvg(ticketUrl(o, t)) +

@@ -50,7 +50,7 @@
   }
 
   // ---------------------------------------------------------------- storage
-  var K = { events: 'tsv_demo_events_v1', orders: 'tsv_demo_orders_v1' };
+  var K = { events: 'tsv_demo_events_v1', orders: 'tsv_demo_orders_v1', scans: 'tsv_demo_scans_v1' };
   var SEED_EVENTS = [
     {
       id: 'faschingssitzung-2027',
@@ -194,9 +194,49 @@
       return '<div class="muted">QR-Code nicht verfügbar</div>';
     }
   }
-  function ticketUrl(code) {
-    return location.origin + location.pathname + '#/pruefen/' + code;
+  // Ticket-Daten stecken signiert im QR-Code: damit kann jedes Geraet die Karte pruefen,
+  // auch ohne Server und ohne die Bestellung lokal zu kennen.
+  var SIGN_SECRET = 'tsv-reiterswiesen-demo-2027';
+  function fnv(str) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
+    return ('00000000' + h.toString(16)).slice(-8);
   }
+  function sign(body) { return fnv(body + SIGN_SECRET); }
+  function b64e(str) {
+    return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function b64d(str) {
+    var t = str.replace(/-/g, '+').replace(/_/g, '/');
+    return decodeURIComponent(escape(atob(t)));
+  }
+  function payloadFor(order, ticket) {
+    var ev = getEvent(order.eventId) || {};
+    var body = 'TSV1.' + b64e(JSON.stringify({
+      e: order.eventId,
+      n: ev.name || order.eventName || '',
+      d: ev.date || '',
+      t: ev.time || '',
+      s: ticket.seatIndex,
+      c: ticket.code,
+      k: order.buyer.first + ' ' + order.buyer.last
+    }));
+    return body + '.' + sign(body);
+  }
+  function verifyPayload(str) {
+    if (!/^TSV1\./.test(str)) return null;
+    var parts = str.split('.');
+    if (parts.length !== 3) return { ok: false };
+    var body = parts[0] + '.' + parts[1];
+    if (sign(body) !== parts[2]) return { ok: false };
+    try { return { ok: true, data: JSON.parse(b64d(parts[1])) }; } catch (e) { return { ok: false }; }
+  }
+  function ticketUrl(order, ticket) {
+    return location.origin + location.pathname + '#/pruefen/' + payloadFor(order, ticket);
+  }
+  function scanLog() { return load(K.scans, {}); }
+  function scanStamp(code) { var m = scanLog(); return m[code] || null; }
+  function markScan(code) { var m = scanLog(); if (!m[code]) m[code] = new Date().toISOString(); save(K.scans, m); }
 
   // ---------------------------------------------------------------- admin session
   var ADMIN_PIN = '4711';
@@ -353,7 +393,7 @@
             '<p class="hint" style="margin-top:14px">Auf den Namen von ' + esc(o.buyer.first + ' ' + o.buyer.last) + ' gebucht. Vorzeigen am Eingang – fertig.</p>' +
           '</div>' +
           '<div class="ticket-right">' +
-            qrSvg(ticketUrl(t.code)) +
+            qrSvg(ticketUrl(o, t)) +
             '<div class="ticket-code">' + esc(t.code) + '</div>' +
             '<div class="ticket-stub-note">Am Eingang scannen</div>' +
           '</div>' +
@@ -551,34 +591,50 @@
       '</div>';
   }
 
-  function viewCheck(codeParam) {
-    var code = normalizeCode(decodeURIComponent(codeParam || ''));
-    var hit = findTicket(code);
-    var result, cls, title, sub, actions = '';
-    if (!hit) {
-      cls = 'check-bad'; title = 'Ungültiges Ticket';
-      sub = 'Dieser Code gehört zu keiner verkauften Karte. Bitte an der Abendkasse melden.';
+  function viewCheck(param) {
+    var raw = decodeURIComponent(param || '');
+    var pay = verifyPayload(raw);
+    var code = pay ? ((pay.data && pay.data.c) || normalizeCode(raw)) : normalizeCode(raw);
+    var cls, title, sub = '', actions = '', usedAt = null;
+
+    if (pay && !pay.ok) {
+      cls = 'check-bad'; title = 'Ticket ungültig';
+      sub = 'Der Code ist beschädigt oder wurde verändert. Bitte an der Abendkasse melden.';
+    } else if (pay && pay.ok) {
+      var d = pay.data;
+      var known = findTicket(d.c);
+      usedAt = (known && known.ticket.usedAt) || scanStamp(d.c);
+      var seat = seatLabel(d.s);
+      sub = esc(d.k) + ' · ' + esc(d.n) + (d.d ? ' · ' + fmtDate(d.d) + ' · ' + esc(d.t) + ' Uhr' : '') +
+        '<br>Reihe ' + seat.row + ' · Platz ' + seat.seat + ' · Ticket ' + esc(d.c);
+      if (usedAt) { cls = 'check-warn'; title = 'Bereits eingelöst'; }
+      else { cls = 'check-ok'; title = 'Gültiges Ticket'; }
     } else {
-      var s = seatLabel(hit.ticket.seatIndex);
-      var ev = getEvent(hit.order.eventId);
-      sub = esc(hit.order.buyer.first + ' ' + hit.order.buyer.last) + ' · ' + (ev ? esc(ev.name) : '') +
-        ' · Reihe ' + s.row + ' · Platz ' + s.seat + ' · Bestellung ' + esc(hit.order.id);
-      if (hit.ticket.used) {
-        cls = 'check-warn'; title = 'Bereits eingelöst';
-        sub += ' · eingelöst am ' + fmtStamp(hit.ticket.usedAt);
+      var hit = findTicket(code);
+      if (!hit) {
+        cls = 'check-bad'; title = 'Ungültiges Ticket';
+        sub = 'Dieser Code gehört zu keiner verkauften Karte. Bitte an der Abendkasse melden.';
       } else {
-        cls = 'check-ok'; title = 'Gültiges Ticket';
-        if (isAdmin()) {
-          actions = '<button class="btn btn-green mt" data-action="redeem" data-code="' + esc(hit.ticket.code) + '">Einlösen</button>';
-        } else {
-          actions = '<p class="hint" style="margin-top:12px">Zum Einlösen im <a href="#/verein">Vereinsbereich</a> anmelden.</p>';
-        }
+        var s2 = seatLabel(hit.ticket.seatIndex);
+        var ev = getEvent(hit.order.eventId);
+        sub = esc(hit.order.buyer.first + ' ' + hit.order.buyer.last) + ' · ' + (ev ? esc(ev.name) : '') +
+          '<br>Reihe ' + s2.row + ' · Platz ' + s2.seat + ' · Bestellung ' + esc(hit.order.id);
+        usedAt = hit.ticket.usedAt || scanStamp(code);
+        if (usedAt) { cls = 'check-warn'; title = 'Bereits eingelöst'; }
+        else { cls = 'check-ok'; title = 'Gültiges Ticket'; }
       }
     }
+
+    if (usedAt) sub += '<br><strong>Eingelöst am ' + fmtStamp(usedAt) + '</strong>';
+    if (title === 'Gültiges Ticket') {
+      actions = '<button class="btn btn-green mt" data-action="redeem" data-code="' + esc(code) + '">Einlösen</button>';
+    }
+
     return '' +
       '<div style="max-width:560px;margin:20px auto">' +
         '<h1 style="text-align:center">Ticket-Prüfung</h1>' +
-        '<p class="muted" style="text-align:center;margin-bottom:20px">Code: <strong>' + esc(code) + '</strong></p>' +
+        '<p class="muted" style="text-align:center;margin-bottom:20px">' +
+          (pay && pay.ok ? 'Gescanntes Ticket' : 'Code: <strong>' + esc(code) + '</strong>') + '</p>' +
         '<div class="check-result ' + cls + '">' +
           '<h3>' + title + '</h3>' +
           '<p>' + sub + '</p>' +
@@ -596,7 +652,7 @@
         '<div class="card pad mt">' +
           '<div class="steps">' +
             '<div class="step"><div class="num">1</div><div><h3>Der Shop</h3><p>Der Käufer sieht die Veranstaltung, wählt die Anzahl und bezahlt online. Kein Kartenvordrucken, kein Geld einsammeln, keine Liste am Telefon.</p></div></div>' +
-            '<div class="step"><div class="num">2</div><div><h3>Das Ticket</h3><p>Direkt nach dem Kauf bekommt der Käufer seine Karten mit QR-Code – auf dem Handy oder zum Ausdrucken. Jede Karte hat eine eigene Nummer.</p></div></div>' +
+            '<div class="step"><div class="num">2</div><div><h3>Das Ticket</h3><p>Direkt nach dem Kauf bekommt der Käufer seine Karten mit QR-Code – auf dem Handy oder zum Ausdrucken. Jede Karte hat eine eigene Nummer, und im QR-Code steckt eine Prüfsumme – jedes Handy kann damit prüfen, ob die Karte echt ist.</p></div></div>' +
             '<div class="step"><div class="num">3</div><div><h3>Der Vereinsbereich</h3><p>Hier legt der Verein Veranstaltungen selbst an (Name, Termin, Preis, Kartenanzahl) und sieht jederzeit, wie viele Karten weg sind und was eingenommen wurde.</p></div></div>' +
             '<div class="step"><div class="num">4</div><div><h3>Der Einlass</h3><p>Am Eingang wird der QR-Code gescannt oder der Code eingetippt. Die Karte wird als eingelöst markiert – ein zweites Mal kommt niemand mit derselben Karte rein.</p></div></div>' +
           '</div>' +
@@ -757,6 +813,7 @@
     if (a === 'redeem') {
       var code = btn.getAttribute('data-code');
       var hit = findTicket(code);
+      markScan(code);
       if (hit && !hit.ticket.used) {
         var list = orders();
         list.forEach(function (o) {
@@ -863,9 +920,10 @@
     var ev = getEvent(hit.order.eventId);
     var who = esc(hit.order.buyer.first + ' ' + hit.order.buyer.last) + ' · ' + (ev ? esc(ev.name) : '') +
       '<br>Reihe ' + s.row + ' · Platz ' + s.seat + ' · Bestellung ' + esc(hit.order.id);
-    if (hit.ticket.used) {
+    var stamp = hit.ticket.usedAt || scanStamp(code);
+    if (stamp) {
       out.innerHTML = '<div class="check-result check-warn"><h3>Bereits eingelöst</h3><p>' + who +
-        '<br><strong>Eingelöst am ' + fmtStamp(hit.ticket.usedAt) + '</strong></p></div>';
+        '<br><strong>Eingelöst am ' + fmtStamp(stamp) + '</strong></p></div>';
     } else {
       out.innerHTML = '<div class="check-result check-ok"><h3>Gültiges Ticket ✓</h3><p>' + who + '</p>' +
         '<button class="btn btn-green mt-s" data-action="redeem" data-code="' + esc(hit.ticket.code) + '">Jetzt einlösen</button></div>';

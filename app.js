@@ -132,9 +132,10 @@
   }
 
   // ---------------------------------------------------------------- orders
-  function createOrder(ev, count, buyer, pay) {
+  function createOrder(ev, seatIdx, buyer, pay) {
     var list = orders();
-    var free = freeSeats(ev).slice(0, count);
+    var used = soldSeats(ev.id);
+    var seats = seatIdx.filter(function (i) { return i >= 0 && i < ev.capacity && !used[i]; });
     var seq = list.length + 1;
     var order = {
       id: 'TSV-2027-' + String(seq).padStart(4, '0'),
@@ -142,11 +143,11 @@
       eventName: ev.name,
       createdAt: new Date().toISOString(),
       buyer: buyer,
-      count: count,
+      count: seats.length,
       unit: ev.price,
-      total: count * ev.price,
+      total: seats.length * ev.price,
       pay: pay,
-      tickets: free.map(function (si) {
+      tickets: seats.map(function (si) {
         return { code: newCode(), seatIndex: si, used: false, usedAt: null };
       })
     };
@@ -271,12 +272,15 @@
 
     return '' +
       '<section class="hero">' +
-        '<h1>Karten online kaufen – ohne Anstehen an der Abendkasse.</h1>' +
-        '<p>Veranstaltungen des TSV Reiterswiesen: Platz aussuchen, online bezahlen, Ticket mit QR-Code aufs Handy. Am Eingang wird der Code gescannt, fertig.</p>' +
-        '<div class="hero-badges">' +
-          '<div class="hero-badge">✓ Bezahlung in 1 Minute</div>' +
-          '<div class="hero-badge">✓ Ticket sofort auf dem Handy</div>' +
-          '<div class="hero-badge">✓ Kein Kartenchaos am Eingang</div>' +
+        '<img class="hero-crest" src="crest.png" alt="Wappen des TSV Reiterswiesen">' +
+        '<div class="hero-text">' +
+          '<h1>Karten online kaufen – ohne Anstehen an der Abendkasse.</h1>' +
+          '<p>Veranstaltungen des TSV Reiterswiesen: Platz im Saalplan aussuchen, online bezahlen, Ticket mit QR-Code aufs Handy. Am Eingang wird der Code gescannt, fertig.</p>' +
+          '<div class="hero-badges">' +
+            '<div class="hero-badge">✓ Bezahlung in 1 Minute</div>' +
+            '<div class="hero-badge">✓ Ticket sofort auf dem Handy</div>' +
+            '<div class="hero-badge">✓ Kein Kartenchaos am Eingang</div>' +
+          '</div>' +
         '</div>' +
       '</section>' +
       '<div class="page-head mt"><h2>Kommende Veranstaltungen</h2>' +
@@ -289,11 +293,63 @@
       '</div>';
   }
 
+  function seatMapHtml(ev) {
+    var used = soldSeats(ev.id);
+    var rows = Math.ceil(ev.capacity / 12);
+    var html = '<div class="seatmap"><div class="stage">Bühne</div><div class="seatrows">';
+    for (var r = 0; r < rows; r++) {
+      html += '<div class="seat-row"><span class="rn">R' + (r + 1) + '</span>';
+      for (var k = 0; k < 12; k++) {
+        var i = r * 12 + k;
+        if (i >= ev.capacity) break;
+        html += '<button type="button" class="seat' + (used[i] ? ' sold' : '') + '" data-action="seat" data-i="' + i + '"' +
+          (used[i] ? ' disabled title="belegt"' : '') + '>' + (k + 1) + '</button>';
+      }
+      html += '</div>';
+    }
+    html += '</div>';
+    html += '<div class="legend"><span><i></i> frei</span><span><i class="sel"></i> ausgewählt</span><span><i class="sold"></i> belegt</span></div>';
+    return html + '</div>';
+  }
+
+  function trustHtml() {
+    return '<div class="trust">' +
+      '<div>' + icon('lock') + ' Sichere Bezahlung (Demo)</div>' +
+      '<div>' + icon('mail') + ' Tickets direkt nach dem Kauf</div>' +
+      '<div>' + icon('back') + ' Rückgabe bis 7 Tage vorher</div>' +
+    '</div>';
+  }
+
   function viewEvent(id) {
     var ev = getEvent(id);
     if (!ev) return notFound();
     var free = freeSeats(ev).length, sold = soldCount(ev.id), pct = Math.round((sold / ev.capacity) * 100);
-    var max = Math.min(8, free);
+    var numbered = /Platznummer/.test(ev.tag || '');
+    var box;
+    if (free <= 0) {
+      box = '<h3>Karten kaufen</h3><div class="pill pill-red">Ausverkauft</div>';
+    } else if (numbered) {
+      box = '<h3>Platz wählen</h3>' +
+        '<p class="muted" style="font-size:.88rem;margin-bottom:12px">Tippe deine Plätze im Saalplan an – bis zu 8 Karten.</p>' +
+        seatMapHtml(ev) +
+        '<div class="total"><span>Ausgewählt</span><strong id="total">0,00 €</strong></div>' +
+        '<p class="hint" id="selInfo" style="margin-bottom:10px">Noch kein Platz gewählt.</p>' +
+        '<button class="btn btn-primary btn-block" id="toCheckout" data-action="to-checkout" data-event="' + ev.id + '" disabled>Weiter zur Kasse</button>' +
+        trustHtml();
+    } else {
+      box = '<h3>Karten kaufen</h3>' +
+        '<p class="muted" style="font-size:.88rem;margin-bottom:14px">Wähle die Anzahl. Der Preis pro Karte beträgt ' + eur(ev.price) + '.</p>' +
+        '<label for="qty">Anzahl Karten</label>' +
+        '<div class="stepper">' +
+          '<button type="button" data-action="qty-minus" aria-label="weniger">−</button>' +
+          '<span id="qty">1</span>' +
+          '<button type="button" data-action="qty-plus" aria-label="mehr">+</button>' +
+        '</div>' +
+        '<div class="total"><span>Gesamt</span><strong id="total">' + eur(ev.price) + '</strong></div>' +
+        '<button class="btn btn-primary btn-block mt-s" data-action="to-checkout" data-event="' + ev.id + '">Weiter zur Kasse</button>' +
+        trustHtml();
+    }
+
     return '' +
       '<p class="muted" style="margin-bottom:14px"><a href="#/">← Alle Veranstaltungen</a></p>' +
       '<div class="detail-grid">' +
@@ -305,30 +361,12 @@
             fact(icon('calendar'), 'Termin', fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr') +
             fact(icon('pin'), 'Ort', esc(ev.venue)) +
             fact(icon('ticket'), 'Preis', eur(ev.price) + ' pro Karte, inkl. Vorverkaufsgebühr') +
-            fact(icon('seat'), 'Plätze', ev.tag && /Platznummer/.test(ev.tag) ? 'Nummerierte Plätze, werden automatisch zugeteilt' : 'Freie Platzwahl im Saal') +
+            fact(icon('seat'), 'Plätze', numbered ? 'Nummerierte Plätze – im Saalplan auswählen' : 'Freie Platzwahl im Saal') +
           '</div>' +
           '<div class="progress" style="margin-top:6px"><i style="width:' + pct + '%"></i></div>' +
           '<p class="hint">' + sold + ' von ' + ev.capacity + ' Karten verkauft · ' + free + ' noch frei</p>' +
         '</div>' +
-        '<div class="card pad buy-box">' +
-          '<h3>Karten kaufen</h3>' +
-          '<p class="muted" style="font-size:.88rem;margin-bottom:14px">Wähle die Anzahl. Der Preis pro Karte beträgt ' + eur(ev.price) + '.</p>' +
-          (free > 0 ? '' +
-            '<label for="qty">Anzahl Karten</label>' +
-            '<div class="stepper">' +
-              '<button type="button" data-action="qty-minus" aria-label="weniger">−</button>' +
-              '<span id="qty">1</span>' +
-              '<button type="button" data-action="qty-plus" aria-label="mehr">+</button>' +
-            '</div>' +
-            '<div class="total"><span>Gesamt</span><strong id="total">' + eur(ev.price) + '</strong></div>' +
-            '<button class="btn btn-primary btn-block mt-s" data-action="to-checkout" data-event="' + ev.id + '" data-max="' + max + '">Weiter zur Kasse</button>' +
-            '<div class="trust">' +
-              '<div>' + icon('lock') + ' Sichere Bezahlung (Demo)</div>' +
-              '<div>' + icon('mail') + ' Tickets direkt nach dem Kauf</div>' +
-              '<div>' + icon('back') + ' Rückgabe bis 7 Tage vorher</div>' +
-            '</div>'
-          : '<div class="pill pill-red">Ausverkauft</div>') +
-        '</div>' +
+        '<div class="card pad buy-box">' + box + '</div>' +
       '</div>';
   }
 
@@ -336,10 +374,23 @@
     return '<div class="fact"><div class="ico">' + ico + '</div><div><b>' + label + '</b><span>' + val + '</span></div></div>';
   }
 
-  function viewCheckout(id, count) {
+  function viewCheckout(id, sel) {
     var ev = getEvent(id);
     if (!ev) return notFound();
-    var n = Math.max(1, Math.min(parseInt(count, 10) || 1, freeSeats(ev).length));
+    var taken = soldSeats(ev.id);
+    var seats = [];
+    if (sel && sel.charAt(0) === 's') {
+      seats = sel.slice(1).split(';').map(function (x) { return parseInt(x, 10); })
+        .filter(function (i) { return !isNaN(i); });
+    } else {
+      var n = Math.max(1, Math.min(parseInt((sel || '').slice(1), 10) || 1, freeSeats(ev).length));
+      seats = freeSeats(ev).slice(0, n);
+    }
+    seats = seats.filter(function (i) { return !taken[i]; });
+    if (!seats.length) return viewEvent(id);
+    var seatTxt = seats.map(function (i) { var x = seatLabel(i); return 'Reihe ' + x.row + ' · Platz ' + x.seat; }).join('<br>');
+    var n2 = seats.length;
+
     return '' +
       '<p class="muted" style="margin-bottom:14px"><a href="#/event/' + ev.id + '">← Zurück zur Veranstaltung</a></p>' +
       '<h1>Kasse</h1>' +
@@ -362,11 +413,12 @@
         '</div>' +
         '<div class="card pad">' +
           '<h2 style="font-size:1.1rem">Übersicht</h2>' +
-          '<div class="summary-line"><span>' + esc(ev.name) + '</span><span>' + n + '×</span></div>' +
+          '<div class="summary-line"><span>' + esc(ev.name) + '</span><span>' + n2 + '×</span></div>' +
+          '<div class="summary-line"><span>Plätze</span><span style="text-align:right">' + seatTxt + '</span></div>' +
           '<div class="summary-line"><span>Preis pro Karte</span><span>' + eur(ev.price) + '</span></div>' +
           '<div class="summary-line"><span>Vorverkaufsgebühr</span><span>0,00 €</span></div>' +
-          '<div class="summary-line total"><span>Gesamt</span><span>' + eur(ev.price * n) + '</span></div>' +
-          '<button class="btn btn-primary btn-block mt" type="submit" data-event="' + ev.id + '" data-count="' + n + '">Jetzt kaufen · ' + eur(ev.price * n) + '</button>' +
+          '<div class="summary-line total"><span>Gesamt</span><span>' + eur(ev.price * n2) + '</span></div>' +
+          '<button class="btn btn-primary btn-block mt" type="submit" data-event="' + ev.id + '" data-seats="' + seats.join(';') + '">Jetzt kaufen · ' + eur(ev.price * n2) + '</button>' +
           '<p class="hint" style="text-align:center">Mit dem Kauf akzeptierst du die Bedingungen des Vereins.</p>' +
         '</div>' +
       '</form>';
@@ -396,6 +448,7 @@
             qrSvg(ticketUrl(o, t)) +
             '<div class="ticket-code">' + esc(t.code) + '</div>' +
             '<div class="ticket-stub-note">Am Eingang scannen</div>' +
+            '<button class="btn btn-ghost btn-sm no-print" data-action="share" data-url="' + esc(ticketUrl(o, t)) + '">Ticket teilen</button>' +
           '</div>' +
         '</div>';
     }).join('');
@@ -588,6 +641,7 @@
           '<button class="btn btn-dark btn-block" type="submit">Anmelden</button>' +
         '</form>' +
         '<p class="hint" style="text-align:center">Demo-PIN: <strong>4711</strong></p>' +
+        '<button class="btn btn-ghost btn-block mt-s" data-action="demo-login">Für die Demo ohne PIN rein</button>' +
       '</div>';
   }
 
@@ -728,6 +782,32 @@
 
   // ---------------------------------------------------------------- render
   var qty = 1;
+  var picked = [];
+
+  function updateSelection() {
+    var ev = getEvent(location.hash.split('/')[2]);
+    var price = ev ? ev.price : 0;
+    var tot = document.getElementById('total');
+    if (tot) tot.textContent = eur(price * picked.length);
+    var info = document.getElementById('selInfo');
+    if (info) {
+      info.textContent = picked.length
+        ? picked.slice().sort(function (a, b) { return a - b; }).map(function (i) {
+            var s = seatLabel(i); return 'Reihe ' + s.row + ', Platz ' + s.seat;
+          }).join('  ·  ')
+        : 'Noch kein Platz gewählt.';
+    }
+    var btn = document.getElementById('toCheckout');
+    if (btn) btn.disabled = picked.length === 0;
+  }
+
+  function toast(msg) {
+    var el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    document.body.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 2400);
+  }
 
   function render() {
     stopScanner();
@@ -736,8 +816,12 @@
     var app = $('#app');
     var view = parts[0] || '';
 
-    // nav highlight
-    $('#navAdmin').className = 'nav-ghost' + (view === 'verein' ? ' active' : '');
+    // Umschalter Kunde / Verein
+    var swShop = document.getElementById('swShop'), swClub = document.getElementById('swClub');
+    if (swShop && swClub) {
+      swShop.className = view === 'verein' ? '' : 'on';
+      swClub.className = view === 'verein' ? 'on' : '';
+    }
 
     if (!view) app.innerHTML = viewHome();
     else if (view === 'event') app.innerHTML = viewEvent(parts[1]);
@@ -750,6 +834,7 @@
 
     window.scrollTo(0, 0);
     qty = 1;
+    picked = [];
     var el = $('#doorCode');
     if (el) el.focus();
   }
@@ -775,9 +860,44 @@
     if (a === 'scan-start') { startScanner(); return; }
     if (a === 'scan-stop') { stopScanner(); return; }
 
+    if (a === 'seat') {
+      var idx = parseInt(btn.getAttribute('data-i'), 10);
+      var pos = picked.indexOf(idx);
+      if (pos >= 0) { picked.splice(pos, 1); btn.classList.remove('sel'); }
+      else if (picked.length < 8) { picked.push(idx); btn.classList.add('sel'); }
+      updateSelection();
+      return;
+    }
+
+    if (a === 'share') {
+      var shareUrl = btn.getAttribute('data-url');
+      if (navigator.share) {
+        navigator.share({ title: 'Eintrittskarte TSV Reiterswiesen', url: shareUrl }).catch(function () {});
+      } else if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareUrl).then(function () { toast('Ticket-Link kopiert'); })
+          .catch(function () { window.prompt('Ticket-Link kopieren:', shareUrl); });
+      } else {
+        window.prompt('Ticket-Link kopieren:', shareUrl);
+      }
+      return;
+    }
+
+    if (a === 'demo-login') {
+      setAdmin(true);
+      location.hash = '#/verein';
+      render();
+      return;
+    }
+
     if (a === 'to-checkout') {
       var id = btn.getAttribute('data-event');
-      location.hash = '#/kasse/' + id + '/' + qty;
+      var evc = getEvent(id);
+      if (evc && /Platznummer/.test(evc.tag || '')) {
+        if (!picked.length) return;
+        location.hash = '#/kasse/' + id + '/s' + picked.join(';');
+      } else {
+        location.hash = '#/kasse/' + id + '/n' + qty;
+      }
       return;
     }
 
@@ -848,7 +968,8 @@
       e.preventDefault();
       var btn = form.querySelector('button[type=submit]');
       var evId = btn.getAttribute('data-event');
-      var count = parseInt(btn.getAttribute('data-count'), 10);
+      var seatList = (btn.getAttribute('data-seats') || '').split(';').map(function (x) { return parseInt(x, 10); })
+        .filter(function (i) { return !isNaN(i); });
       var ev = getEvent(evId);
       var first = ($('#fn').value || '').trim();
       var last = ($('#ln').value || '').trim();
@@ -863,7 +984,7 @@
         if (bad) ok = false;
       });
       if (!ok) return;
-      var order = createOrder(ev, count, { first: first, last: last, email: email, phone: phone }, payEl ? payEl.value : 'Karte');
+      var order = createOrder(ev, seatList, { first: first, last: last, email: email, phone: phone }, payEl ? payEl.value : 'Karte');
       location.hash = '#/bestellung/' + order.id;
       return;
     }

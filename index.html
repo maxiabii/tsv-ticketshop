@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TSV Reiterswiesen – Karten online kaufen</title>
 <meta name="description" content="Karten für Veranstaltungen des TSV Reiterswiesen online kaufen: Faschingssitzung, Kinderfasching und mehr. Bezahlen, Ticket mit QR-Code erhalten, am Eingang scannen lassen.">
-<meta name="theme-color" content="#0f1e3d">
-<link rel="stylesheet" href="app.css?v=3">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1e3d'/%3E%3Ctext x='32' y='43' font-family='Helvetica,Arial' font-size='26' font-weight='700' fill='%23ffffff' text-anchor='middle'%3ETSV%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#0d2352">
+<link rel="stylesheet" href="app.css?v=4">
+<link rel="icon" href="crest-small.png">
+<link rel="apple-touch-icon" href="crest-small.png">
 </head>
 <body>
 
@@ -18,15 +19,17 @@
 <header class="site-header">
   <div class="wrap header-inner">
     <a class="brand" href="#/">
-      <span class="crest">TSV</span>
+      <img class="crest" src="crest.png" alt="Wappen TSV Reiterswiesen">
       <span class="brand-text">
         <strong>TSV Reiterswiesen</strong>
         <small>Karten online</small>
       </span>
     </a>
     <nav class="nav">
-      <a href="#/" id="navShop">Veranstaltungen</a>
-      <a href="#/verein" id="navAdmin" class="nav-ghost">Vereinsbereich</a>
+      <div class="viewswitch">
+        <a href="#/" id="swShop" class="on">Kunde</a>
+        <a href="#/verein" id="swClub">Verein</a>
+      </div>
     </nav>
   </div>
 </header>
@@ -48,6 +51,6 @@
 
 <script src="qrcode.min.js"></script>
 <script src="jsQR.js"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

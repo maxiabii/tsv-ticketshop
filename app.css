@@ -1,13 +1,15 @@
 /* TSV Reiterswiesen – Karten online (Demo) */
 :root{
-  --navy:#0d2352;
-  --navy-2:#16305f;
-  --blue:#1d4ed8;
-  --blue-dark:#1a3fb0;
+  /* Rot führt das Design, Blau ist die zweite Vereinsfarbe */
+  --navy:#7a1020;          /* dunkles Rot: Kopfzeile, Überschriften */
+  --navy-2:#96182a;
+  --blue:#b3122b;          /* Primärfarbe für Buttons, Auswahl */
+  --blue-dark:#8c0e21;
+  --link:#1d4ed8;          /* Blau für Links und Infos */
   --gold:#e0a106;
   --red-soft:#fdeaea;
   --green:#0f8a4f;
-  --red:#b3122b;
+  --red:#d81f2b;
   --amber:#b45309;
   --bg:#f4f5f8;
   --card:#ffffff;
@@ -25,7 +27,7 @@ body{
   background:var(--bg); color:var(--text); font-size:16px; line-height:1.5;
   -webkit-font-smoothing:antialiased;
 }
-a{color:var(--blue); text-decoration:none}
+a{color:var(--link); text-decoration:none}
 a:hover{text-decoration:underline}
 h1,h2,h3,h4{margin:0 0 .5rem; line-height:1.2; letter-spacing:-.02em}
 h1{font-size:2rem} h2{font-size:1.4rem} h3{font-size:1.1rem}
@@ -338,3 +340,22 @@ tr:last-child td{border-bottom:0}
 .seg button{border:0; background:#fff; padding:7px 11px; font-size:.8rem; cursor:pointer; color:var(--muted); font-family:inherit}
 .seg button:hover{background:#f2f5fb}
 .seg button.on{background:var(--blue); color:#fff}
+
+/* ---------- Ticketarten ---------- */
+.type-row{display:flex; gap:8px; align-items:center; margin-bottom:8px}
+.type-row .tr-name{flex:1 1 auto}
+.type-row .tr-price{width:96px; flex:0 0 auto}
+.type-row .tr-del{width:32px; height:32px; flex:0 0 auto; border:1px solid #ccd2e0; background:#fff; border-radius:8px;
+  cursor:pointer; color:var(--muted); font-size:1.05rem; line-height:1; font-family:inherit}
+.type-row .tr-del:hover{background:#fdeaea; border-color:#e7b4b4; color:#a11}
+.typechips{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px}
+.typechip{background:#eef3ff; color:#1a3fb0; font-size:.78rem; font-weight:700; padding:4px 9px; border-radius:20px}
+.summary-line select{font-size:.86rem; padding:6px 8px; border:1px solid #ccd2e0; border-radius:8px; background:#fff; font-family:inherit}
+.pill-soft{background:#eef3ff; color:#1a3fb0; margin-left:6px}
+.seat.blocked,.tseat.blocked{background:#fff4d6; border-color:#e6c76a; color:#8a6d1f; cursor:not-allowed}
+.notice-ok{background:#eaf7f0; border:1px solid #bfe4d0; color:#0f6b40; border-radius:10px; padding:10px 12px; font-size:.88rem; line-height:1.5}
+.tbl-n{border:0; background:none; padding:0; cursor:pointer; font-family:inherit}
+.tbl-n:hover b{color:var(--blue)}
+.tbl-frei{display:block; font-size:.44rem; color:#6b7a99; margin-top:1px; letter-spacing:.02em}
+.tpl-sel{font-size:.8rem; padding:6px 8px; border:1px solid #ccd2e0; border-radius:8px; font-family:inherit; background:#fff}
+.ptool-tpl{flex:1 1 100%; padding-top:10px; border-top:1px dashed var(--line)}

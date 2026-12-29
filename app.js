@@ -50,7 +50,7 @@
   }
 
   // ---------------------------------------------------------------- storage
-  var K = { events: 'tsv_demo_events_v1', orders: 'tsv_demo_orders_v1', scans: 'tsv_demo_scans_v1' };
+  var K = { events: 'tsv_demo_events_v1', orders: 'tsv_demo_orders_v1', scans: 'tsv_demo_scans_v1', plans: 'tsv_demo_plans_v1' };
   var SEED_EVENTS = [
     {
       id: 'faschingssitzung-2027',
@@ -85,6 +85,7 @@
   function save(key, val) {
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
   }
+  function savedPlans() { return load(K.plans, []); }
   function events() {
     var evs = load(K.events, null);
     if (!evs || !evs.length) { save(K.events, SEED_EVENTS); return SEED_EVENTS.slice(); }
@@ -112,9 +113,19 @@
   function revenue(eventId) {
     return ordersFor(eventId).reduce(function (n, o) { return n + o.total; }, 0);
   }
+  function evTypes(ev) {
+    if (ev && ev.types && ev.types.length) return ev.types;
+    return [{ name: 'Eintritt', price: ev ? ev.price : 0 }];
+  }
+  function typeOf(ev, name) {
+    var found = evTypes(ev)[0];
+    evTypes(ev).forEach(function (t) { if (t.name === name) found = t; });
+    return found;
+  }
+  function isBlocked(ev, i) { return !!(ev && ev.blocked && ev.blocked.indexOf(i) >= 0); }
   function freeSeats(ev) {
     var used = soldSeats(ev.id), free = [];
-    for (var i = 0; i < ev.capacity; i++) if (!used[i]) free.push(i);
+    for (var i = 0; i < ev.capacity; i++) if (!used[i] && !isBlocked(ev, i)) free.push(i);
     return free;
   }
   // Tische: jedes Event kann einen eigenen Saalplan mit Tischen haben.
@@ -147,11 +158,17 @@
   }
 
   // ---------------------------------------------------------------- orders
-  function createOrder(ev, seatIdx, buyer, pay) {
+  function createOrder(ev, seatIdx, buyer, pay, typeNames) {
     var list = orders();
     var used = soldSeats(ev.id);
-    var seats = seatIdx.filter(function (i) { return i >= 0 && i < ev.capacity && !used[i]; });
+    var seats = seatIdx.filter(function (i) { return i >= 0 && i < ev.capacity && !used[i] && !isBlocked(ev, i); });
     var seq = list.length + 1;
+    var total = 0;
+    var tickets = seats.map(function (si, k) {
+      var ty = typeOf(ev, (typeNames || [])[k] || evTypes(ev)[0].name);
+      total += ty.price;
+      return { code: newCode(), seatIndex: si, used: false, usedAt: null, type: ty.name, price: ty.price };
+    });
     var order = {
       id: 'TSV-2027-' + String(seq).padStart(4, '0'),
       eventId: ev.id,
@@ -159,12 +176,10 @@
       createdAt: new Date().toISOString(),
       buyer: buyer,
       count: seats.length,
-      unit: ev.price,
-      total: seats.length * ev.price,
+      unit: evTypes(ev)[0].price,
+      total: total,
       pay: pay,
-      tickets: seats.map(function (si) {
-        return { code: newCode(), seatIndex: si, used: false, usedAt: null };
-      })
+      tickets: tickets
     };
     list.push(order);
     save(K.orders, list);
@@ -312,8 +327,8 @@
     return '<div class="legend"><span><i></i> frei</span><span><i class="sel"></i> ausgewählt</span><span><i class="sold"></i> belegt</span></div>';
   }
 
-  function seatMapHtml(ev) {
-    if (ev.layout === 'tables') return tableMapHtml(ev);
+  function seatMapHtml(ev, mode) {
+    if (ev.layout === 'tables') return tableMapHtml(ev, mode);
     var used = soldSeats(ev.id);
     var rows = Math.ceil(ev.capacity / 12);
     var html = '<div class="seatmap"><div class="stage">Bühne</div><div class="seatrows">';
@@ -322,8 +337,14 @@
       for (var k = 0; k < 12; k++) {
         var i = r * 12 + k;
         if (i >= ev.capacity) break;
-        html += '<button type="button" class="seat' + (used[i] ? ' sold' : '') + '" data-action="seat" data-i="' + i + '"' +
-          (used[i] ? ' disabled title="belegt"' : '') + '>' + (k + 1) + '</button>';
+        var blk = isBlocked(ev, i);
+        if (mode === 'block') {
+          html += '<button type="button" class="seat' + (used[i] ? ' sold' : '') + (blk ? ' blocked' : '') + '" data-action="toggle-block" data-i="' + i + '"' +
+            (used[i] ? ' disabled title="belegt"' : ' title="' + (blk ? 'gesperrt – antippen zum Freigeben' : 'frei – antippen zum Sperren') + '"') + '>' + (k + 1) + '</button>';
+        } else {
+          html += '<button type="button" class="seat' + (used[i] ? ' sold' : (blk ? ' blocked' : '')) + '" data-action="seat" data-i="' + i + '"' +
+            (used[i] || blk ? ' disabled title="' + (used[i] ? 'belegt' : 'gesperrt') + '"' : '') + '>' + (k + 1) + '</button>';
+        }
       }
       html += '</div>';
     }
@@ -333,15 +354,17 @@
   }
 
   // Saalplan mit Tischen (vom Verein selbst gesetzt)
-  function tableMapHtml(ev) {
+  function tableMapHtml(ev, mode) {
     var used = soldSeats(ev.id), all = tableSeats(ev);
     var html = '<div class="seatmap"><div class="stage">Bühne</div><div class="planbox planbox-buy">';
     (ev.tables || []).forEach(function (t, ti) {
       var mine = all.filter(function (x) { return x.t === ti + 1; });
       var n = mine.length;
       var rect = t.shape === 'rect';
+      var freiAmTisch = mine.filter(function (x) { return !used[x.i] && !isBlocked(ev, x.i); }).length;
       html += '<div class="tbl' + (rect ? ' rect' : '') + '" style="left:' + t.x + '%;top:' + t.y + '%">' +
-        '<span class="tbl-n">Tisch<br><b>' + (ti + 1) + '</b></span>';
+        '<button type="button" class="tbl-n" data-action="' + (mode === 'block' ? 'noop' : 'book-table') + '" data-t="' + (ti + 1) + '" title="' + (mode === 'block' ? '' : 'Ganzen Tisch buchen (' + freiAmTisch + ' frei)') + '">' +
+          'Tisch<br><b>' + (ti + 1) + '</b><span class="tbl-frei">' + freiAmTisch + ' frei</span></button>';
       mine.forEach(function (x, k) {
         var lx, ly;
         if (rect) {
@@ -353,9 +376,11 @@
           var ang = (2 * Math.PI * k) / Math.max(n, 1) - Math.PI / 2;
           lx = 50 + 37 * Math.cos(ang); ly = 50 + 37 * Math.sin(ang);
         }
-        html += '<button type="button" class="tseat' + (used[x.i] ? ' sold' : '') + '" data-action="seat" data-i="' + x.i + '"' +
+        var blk2 = isBlocked(ev, x.i);
+        var act = mode === 'block' ? 'toggle-block' : 'seat';
+        html += '<button type="button" class="tseat' + (used[x.i] ? ' sold' : (blk2 ? ' blocked' : '')) + '" data-action="' + act + '" data-i="' + x.i + '"' +
           ' style="left:' + lx.toFixed(1) + '%;top:' + ly.toFixed(1) + '%"' +
-          (used[x.i] ? ' disabled title="belegt"' : ' title="Tisch ' + (ti + 1) + ', Platz ' + x.s + '"') + '>' + x.s + '</button>';
+          (used[x.i] ? ' disabled title="belegt"' : (mode === 'block' ? ' title="' + (blk2 ? 'gesperrt – antippen zum Freigeben' : 'frei – antippen zum Sperren') + '"' : (blk2 ? ' disabled title="gesperrt"' : ' title="Tisch ' + (ti + 1) + ', Platz ' + x.s + '"'))) + '>' + x.s + '</button>';
       });
       html += '</div>';
     });
@@ -382,6 +407,9 @@
     } else if (numbered) {
       box = '<h3>Platz wählen</h3>' +
         '<p class="muted" style="font-size:.88rem;margin-bottom:12px">' + (ev.layout === 'tables' ? 'Tippe die Plätze an deinem Tisch an – bis zu 8 Karten.' : 'Tippe deine Plätze im Saalplan an – bis zu 8 Karten.') + '</p>' +
+        (evTypes(ev).length > 1 ? '<div class="typechips">' + evTypes(ev).map(function (t) {
+          return '<span class="typechip">' + esc(t.name) + ' · ' + eur(t.price) + '</span>';
+        }).join('') + '</div>' : '') +
         seatMapHtml(ev) +
         '<div class="total"><span>Ausgewählt</span><strong id="total">0,00 €</strong></div>' +
         '<p class="hint" id="selInfo" style="margin-bottom:10px">Noch kein Platz gewählt.</p>' +
@@ -465,14 +493,35 @@
         '<div class="card pad">' +
           '<h2 style="font-size:1.1rem">Übersicht</h2>' +
           '<div class="summary-line"><span>' + esc(ev.name) + '</span><span>' + n2 + '×</span></div>' +
-          '<div class="summary-line"><span>Plätze</span><span style="text-align:right">' + seatTxt + '</span></div>' +
-          '<div class="summary-line"><span>Preis pro Karte</span><span>' + eur(ev.price) + '</span></div>' +
+          seatRowsHtml(ev, seats) +
           '<div class="summary-line"><span>Vorverkaufsgebühr</span><span>0,00 €</span></div>' +
-          '<div class="summary-line total"><span>Gesamt</span><span>' + eur(ev.price * n2) + '</span></div>' +
-          '<button class="btn btn-primary btn-block mt" type="submit" data-event="' + ev.id + '" data-seats="' + seats.join(';') + '">Jetzt kaufen · ' + eur(ev.price * n2) + '</button>' +
+          '<div class="summary-line total"><span>Gesamt</span><span id="coTotal">' + eur(evTypes(ev)[0].price * n2) + '</span></div>' +
+          '<button id="coBtn" class="btn btn-primary btn-block mt" type="submit" data-event="' + ev.id + '" data-seats="' + seats.join(';') + '">Jetzt kaufen · ' + eur(evTypes(ev)[0].price * n2) + '</button>' +
           '<p class="hint" style="text-align:center">Mit dem Kauf akzeptierst du die Bedingungen des Vereins.</p>' +
         '</div>' +
       '</form>';
+  }
+
+  function seatRowsHtml(ev, seats) {
+    var types = evTypes(ev);
+    return seats.map(function (si) {
+      var opts = types.map(function (t) {
+        return '<option value="' + esc(t.name) + '">' + esc(t.name) + ' · ' + eur(t.price) + '</option>';
+      }).join('');
+      return '<div class="summary-line seat-line"><span>' + seatLabel(si, ev).text + '</span>' +
+        (types.length > 1 ? '<select class="type-sel">' + opts + '</select>' : '<span>' + eur(types[0].price) + '</span>') + '</div>';
+    }).join('');
+  }
+
+  function recalcCheckout() {
+    var form = document.getElementById('checkoutForm');
+    if (!form) return;
+    var ev = getEvent(form.querySelector('button[type=submit]').getAttribute('data-event'));
+    if (!ev) return;
+    var total = 0;
+    [].forEach.call(form.querySelectorAll('.type-sel'), function (sel) { total += typeOf(ev, sel.value).price; });
+    var t = document.getElementById('coTotal'); if (t) t.textContent = eur(total);
+    var b = document.getElementById('coBtn'); if (b) b.textContent = 'Jetzt kaufen · ' + eur(total);
   }
 
   function viewOrder(orderId) {
@@ -487,13 +536,14 @@
         '<div class="ticket">' +
           '<div class="ticket-left">' +
             '<span class="pill pill-blue">Eintrittskarte</span>' +
+            (t.type ? ' <span class="pill pill-soft">' + esc(t.type) + '</span>' : '') +
             '<div class="ticket-demo">Demo · kein gültiges Ticket · Beispieldaten</div>' +
             '<h3 class="mt-s">' + esc(ev.name) + '</h3>' +
             '<div class="ev">' + fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr · ' + esc(ev.venue) + '</div>' +
             '<div class="ticket-meta">' +
               '<div><b>' + k1 + '</b>' + v1 + '</div>' +
               '<div><b>' + k2 + '</b>' + v2 + '</div>' +
-              '<div><b>Preis</b>' + eur(o.unit) + '</div>' +
+              '<div><b>Preis</b>' + eur(t.price != null ? t.price : o.unit) + '</div>' +
               '<div><b>Bestellung</b>' + esc(o.id) + '</div>' +
             '</div>' +
             '<p class="hint" style="margin-top:14px">Auf den Namen von ' + esc(o.buyer.first + ' ' + o.buyer.last) + ' gebucht. Vorzeigen am Eingang – fertig.</p>' +
@@ -525,7 +575,7 @@
   }
 
   // ---------------------------------------------------------------- admin
-  function viewAdmin(tab) {
+  function viewAdmin(tab, extra) {
     if (!isAdmin()) return viewPin();
     tab = tab || 'uebersicht';
     var evs = events();
@@ -577,6 +627,21 @@
         '</div>';
     }
 
+    if (tab === 'sperren') {
+      var evb = getEvent(extra);
+      if (!evb) return head + '<div class="card pad"><p class="muted" style="margin:0">Veranstaltung nicht gefunden.</p></div>';
+      return head + '' +
+        '<div class="card pad">' +
+          '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline">' +
+            '<div><h2 style="font-size:1.1rem;margin:0">Plätze sperren · ' + esc(evb.name) + '</h2>' +
+            '<p class="muted" style="margin:4px 0 0;font-size:.88rem">Antippen sperrt oder entsperrt einen Platz. Gesperrte Plätze (z. B. für Vorstand, Helfer, Technik) sind im Shop nicht kaufbar.</p></div>' +
+            '<a class="btn btn-ghost btn-sm" href="#/verein/veranstaltungen">← Zurück</a>' +
+          '</div>' +
+          '<div class="mt">' + seatMapHtml(evb, 'block') + '</div>' +
+          '<p class="hint" style="margin:10px 0 0">' + (evb.blocked || []).length + ' Plätze gesperrt von ' + evb.capacity + '.</p>' +
+        '</div>';
+    }
+
     if (tab === 'veranstaltungen') {
       body = '' +
         '<div style="display:flex;justify-content:flex-end;margin-bottom:14px">' +
@@ -589,7 +654,8 @@
               '<td>' + fmtDate(ev.date) + '<div class="muted" style="font-size:.82rem">' + esc(ev.time) + ' Uhr</div></td>' +
               '<td class="t-right">' + eur(ev.price) + '</td>' +
               '<td class="t-right">' + sold + ' / ' + ev.capacity + '</td>' +
-              '<td class="t-right"><a class="btn btn-ghost btn-sm" href="#/event/' + ev.id + '">Im Shop</a></td></tr>';
+              '<td class="t-right" style="white-space:nowrap"><a class="btn btn-ghost btn-sm" href="#/verein/sperren/' + ev.id + '">Plätze sperren</a> ' +
+              '<a class="btn btn-ghost btn-sm" href="#/event/' + ev.id + '">Im Shop</a></td></tr>';
           }).join('') +
           '</tbody></table>' +
         '</div>';
@@ -653,6 +719,16 @@
               }).join('') : '<p class="muted" style="margin:0">Noch keine Karten verkauft.</p>') +
             '</div>' +
           '</div>' +
+          '<div class="card pad">' +
+            '<h2 style="font-size:1.1rem">Abendkasse</h2>' +
+            '<p class="muted" style="font-size:.88rem">Karte an der Abendkasse verkaufen (bar). Nimmt automatisch den nächsten freien Platz aus demselben Bestand – so kann online und am Abend nichts doppelt vergeben werden.</p>' +
+            '<div class="field"><label for="akName">Name des Gastes (optional)</label><input id="akName" placeholder="z. B. Familie Huber"></div>' +
+            '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
+              '<button class="btn btn-primary" data-action="abendkasse" data-event="' + ev.id + '">Karte verkaufen · ' + eur(evTypes(ev)[0].price) + '</button>' +
+            '</div>' +
+            '<div id="akResult" style="margin-top:10px"></div>' +
+            '<p class="hint" style="margin:8px 0 0">Für ' + esc(ev.name) + ' · noch ' + freeSeats(ev).length + ' Plätze frei</p>' +
+          '</div>' +
         '</div>';
     }
 
@@ -668,12 +744,15 @@
           '</div>' +
           '<div class="field"><label for="evVenue">Ort</label><input id="evVenue" name="venue" required value="Mehrzweckhalle Reiterswiesen"></div>' +
           '<div class="field-row">' +
-            '<div class="field"><label for="evPrice">Preis pro Karte (€)</label><input id="evPrice" name="price" type="number" min="0" step="0.5" required value="10"></div>' +
             '<div class="field"><label for="evLayout">Platzvergabe</label><select id="evLayout" name="layout">' +
               '<option value="tables" selected>Tische im Saalplan (selbst setzen)</option>' +
               '<option value="rows">Feste Reihen mit Platznummer</option>' +
               '<option value="free">Freie Platzwahl</option>' +
             '</select></div>' +
+            '<div class="field"><label>Ticketarten</label><div id="typeRows"></div>' +
+              '<button type="button" class="btn btn-ghost btn-sm mt-s" data-action="type-add">+ Weitere Ticketart (z. B. Kind)</button>' +
+              '<p class="hint" style="margin:6px 0 0">Der erste Preis ist der Preis, der im Shop angezeigt wird.</p>' +
+            '</div>' +
           '</div>' +
           '<div class="field" id="capField" style="display:none"><label for="evCap">Anzahl Karten</label><input id="evCap" name="capacity" type="number" min="1" step="1" value="150"></div>' +
           '<div class="field" id="planField"><label>Saalplan</label>' +
@@ -692,8 +771,34 @@
 
   // ---------------------------------------------------------------- Saalplan-Editor (Verein)
   var draft = { tables: [], sel: -1, perTable: 8, shape: 'round' };
-  function resetDraft() { draft = { tables: [], sel: -1, perTable: 8, shape: 'round' }; }
+  function resetDraft() {
+    draft = { tables: [], sel: -1, perTable: 8, shape: 'round' };
+    typeRows = [{ name: 'Erwachsene', price: 10 }];
+  }
   function planTotal() { return draft.tables.reduce(function (n, t) { return n + t.seats; }, 0); }
+  var typeRows = [{ name: 'Erwachsene', price: 10 }];
+  function readTypeRows() {
+    var out = [];
+    [].forEach.call(document.querySelectorAll('#typeRows .type-row'), function (row) {
+      out.push({
+        name: (row.querySelector('.tr-name').value || '').trim(),
+        price: parseFloat(row.querySelector('.tr-price').value)
+      });
+    });
+    return out.length ? out : typeRows;
+  }
+  function renderTypeRows() {
+    var box = document.getElementById('typeRows');
+    if (!box) return;
+    box.innerHTML = typeRows.map(function (t, i) {
+      return '<div class="type-row">' +
+        '<input class="tr-name" value="' + esc(t.name) + '" placeholder="Erwachsene" aria-label="Name der Ticketart">' +
+        '<input class="tr-price" type="number" min="0" step="0.5" value="' + t.price + '" aria-label="Preis in Euro">' +
+        (typeRows.length > 1 ? '<button type="button" class="tr-del" data-action="type-del" data-idx="' + i + '" aria-label="Ticketart löschen">×</button>' : '') +
+      '</div>';
+    }).join('');
+  }
+
   function renderPlanEditor() {
     var box = document.getElementById('planEdit');
     if (!box) return;
@@ -724,6 +829,13 @@
           '<button type="button" data-action="plan-seat-minus" aria-label="weniger">−</button><span>' + sel.seats + '</span>' +
           '<button type="button" data-action="plan-seat-plus" aria-label="mehr">+</button></div>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-del">Tisch löschen</button></div>' : '') +
+        '<div class="ptool ptool-tpl"><span>Saalplan-Vorlage</span>' +
+          '<select id="planTpl" class="tpl-sel"><option value="">Vorlage wählen …</option>' +
+            savedPlans().map(function (p, i) { return '<option value="' + i + '">' + esc(p.name) + ' (' + p.tables.length + ' Tische)</option>'; }).join('') +
+          '</select>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-load">Laden</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-save">Plan als Vorlage speichern</button>' +
+        '</div>' +
         '<p class="hint" style="margin:8px 0 0">' + draft.tables.length + ' Tisch' + (draft.tables.length === 1 ? '' : 'e') +
           ' · ' + planTotal() + ' Plätze gesamt' + (draft.tables.length ? ' · Tisch antippen, um die Plätze zu ändern' : '') + '</p>' +
       '</div>';
@@ -929,7 +1041,7 @@
     else if (view === 'event') app.innerHTML = viewEvent(parts[1]);
     else if (view === 'kasse') { app.innerHTML = viewCheckout(parts[1], parts[2]); }
     else if (view === 'bestellung') app.innerHTML = viewOrder(parts[1]);
-    else if (view === 'verein') app.innerHTML = viewAdmin(parts[1]);
+    else if (view === 'verein') app.innerHTML = viewAdmin(parts[1], parts[2]);
     else if (view === 'pruefen') app.innerHTML = viewCheck(parts[1]);
     else if (view === 'hilfe') app.innerHTML = viewHelp();
     else app.innerHTML = notFound();
@@ -938,6 +1050,7 @@
     qty = 1;
     picked = [];
     if (document.getElementById('planEdit')) renderPlanEditor();
+    if (document.getElementById('typeRows')) renderTypeRows();
     var el = $('#doorCode');
     if (el) el.focus();
   }
@@ -972,6 +1085,22 @@
       return;
     }
 
+    if (a === 'book-table') {
+      var evb = getEvent(location.hash.split('/')[2]);
+      var tNo = parseInt(btn.getAttribute('data-t'), 10);
+      if (evb && evb.layout === 'tables') {
+        var usedb = soldSeats(evb.id);
+        tableSeats(evb).filter(function (x) { return x.t === tNo; }).forEach(function (x) {
+          if (usedb[x.i] || isBlocked(evb, x.i) || picked.length >= 8 || picked.indexOf(x.i) >= 0) return;
+          picked.push(x.i);
+          var el2 = document.querySelector('.tseat[data-i="' + x.i + '"]');
+          if (el2) el2.classList.add('sel');
+        });
+        updateSelection();
+      }
+      return;
+    }
+
     if (a === 'plan-add') {
       var pb = btn.getBoundingClientRect();
       var px = ((e.clientX - pb.left) / pb.width) * 100, py = ((e.clientY - pb.top) / pb.height) * 100;
@@ -998,6 +1127,82 @@
       renderPlanEditor();
       return;
     }
+    if (a === 'abendkasse') {
+      var evk = getEvent(btn.getAttribute('data-event'));
+      if (!evk) return;
+      var frei = freeSeats(evk);
+      if (!frei.length) { toast('Keine Plätze mehr frei'); return; }
+      var gname = (document.getElementById('akName') && document.getElementById('akName').value || '').trim() || 'Abendkasse';
+      var parts2 = gname.split(' ');
+      var order2 = createOrder(evk, [frei[0]],
+        { first: parts2[0] || 'Abendkasse', last: parts2.slice(1).join(' ') || '', email: 'abendkasse@tsv-reiterswiesen.de', phone: '' },
+        'Abendkasse (bar)');
+      var res = document.getElementById('akResult');
+      if (res) {
+        res.innerHTML = '<div class="notice notice-ok"><strong>Verkauft:</strong> ' + esc(order2.id) + ' · ' +
+          seatLabel(frei[0], evk).text + ' · ' + eur(order2.total) +
+          ' <a href="#/bestellung/' + order2.id + '">Ticket anzeigen</a></div>';
+      }
+      toast('Karte an der Abendkasse verkauft');
+      return;
+    }
+
+    if (a === 'noop') { return; }
+
+    if (a === 'toggle-block') {
+      var evt = getEvent(location.hash.split('/')[3]);
+      var bidx = parseInt(btn.getAttribute('data-i'), 10);
+      if (evt && !isNaN(bidx)) {
+        var elist = events();
+        elist.forEach(function (e) {
+          if (e.id !== evt.id) return;
+          e.blocked = e.blocked || [];
+          var pos2 = e.blocked.indexOf(bidx);
+          if (pos2 >= 0) e.blocked.splice(pos2, 1); else e.blocked.push(bidx);
+        });
+        save(K.events, elist);
+        render();
+      }
+      return;
+    }
+
+    if (a === 'plan-save') {
+      if (!draft.tables.length) { toast('Erst Tische in den Plan setzen'); return; }
+      var pname = window.prompt('Name der Vorlage (z. B. Mehrzweckhalle)', 'Mehrzweckhalle');
+      if (!pname) return;
+      var plist = savedPlans();
+      plist.push({ name: pname, tables: draft.tables.map(function (t) { return { x: t.x, y: t.y, seats: t.seats, shape: t.shape || 'round' }; }) });
+      save(K.plans, plist);
+      renderPlanEditor();
+      toast('Vorlage "' + pname + '" gespeichert');
+      return;
+    }
+    if (a === 'plan-load') {
+      var selTpl = document.getElementById('planTpl');
+      var pl = savedPlans()[parseInt(selTpl ? selTpl.value : '', 10)];
+      if (!pl) { toast('Bitte zuerst eine Vorlage wählen'); return; }
+      draft.tables = pl.tables.map(function (t) { return { x: t.x, y: t.y, seats: t.seats, shape: t.shape || 'round' }; });
+      draft.sel = -1;
+      renderPlanEditor();
+      toast('Vorlage "' + pl.name + '" geladen');
+      return;
+    }
+
+    if (a === 'type-add') {
+      typeRows = readTypeRows();
+      if (typeRows.length >= 4) { toast('Höchstens 4 Ticketarten'); return; }
+      typeRows.push({ name: 'Kind', price: Math.max(0, Math.round((typeRows[0].price || 0) / 2)) });
+      renderTypeRows();
+      return;
+    }
+    if (a === 'type-del') {
+      typeRows = readTypeRows();
+      typeRows.splice(parseInt(btn.getAttribute('data-idx'), 10), 1);
+      if (!typeRows.length) typeRows = [{ name: 'Erwachsene', price: 10 }];
+      renderTypeRows();
+      return;
+    }
+
     if (a === 'plan-new-shape') {
       draft.shape = btn.getAttribute('data-shape');
       renderPlanEditor();
@@ -1104,6 +1309,7 @@
 
   // checkout submit
   document.addEventListener('change', function (e) {
+    if (e.target && e.target.classList && e.target.classList.contains('type-sel')) { recalcCheckout(); return; }
     if (e.target && e.target.id === 'evLayout') {
       var v = e.target.value;
       var cap = document.getElementById('capField'), plan = document.getElementById('planField');
@@ -1147,7 +1353,9 @@
         if (bad) ok = false;
       });
       if (!ok) return;
-      var order = createOrder(ev, seatList, { first: first, last: last, email: email, phone: phone }, payEl ? payEl.value : 'Karte');
+      var typeNames = [];
+      [].forEach.call(form.querySelectorAll('.type-sel'), function (sel) { typeNames.push(sel.value); });
+      var order = createOrder(ev, seatList, { first: first, last: last, email: email, phone: phone }, payEl ? payEl.value : 'Karte', typeNames);
       location.hash = '#/bestellung/' + order.id;
       return;
     }
@@ -1158,7 +1366,9 @@
       var date = $('#evDate').value;
       var time = $('#evTime').value;
       var venue = ($('#evVenue').value || '').trim();
-      var price = parseFloat($('#evPrice').value);
+      var types = readTypeRows().filter(function (t) { return t.name && t.price >= 0 && !isNaN(t.price); });
+      if (!types.length) { toast('Bitte mindestens eine Ticketart mit Preis angeben'); return; }
+      var price = types[0].price;
       var layout = ($('#evLayout') ? $('#evLayout').value : 'free');
       var tables = layout === 'tables' ? draft.tables.map(function (t) { return { x: t.x, y: t.y, seats: t.seats, shape: t.shape || 'round' }; }) : null;
       var capacity = layout === 'tables' ? planTotal() : parseInt($('#evCap').value, 10);
@@ -1175,6 +1385,7 @@
         price: price, capacity: capacity,
         desc: desc || 'Karten für ' + name + '.',
         layout: layout,
+        types: types,
         tables: tables || undefined,
         tag: layout === 'tables' ? 'Tische mit Platznummer' : (layout === 'rows' ? 'Sitzung mit Platznummer' : 'Freie Platzwahl')
       });

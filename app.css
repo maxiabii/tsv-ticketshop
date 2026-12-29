@@ -56,7 +56,7 @@ main{padding:28px 0 64px; min-height:60vh}
 .brand-text strong{display:block; font-size:.98rem; line-height:1.15}
 .brand-text small{display:block; color:#a9b6d3; font-size:.74rem; letter-spacing:.04em; text-transform:uppercase}
 .nav{display:flex; gap:8px; align-items:center}
-.nav a{color:#d7deee; font-size:.9rem; padding:8px 12px; border-radius:9px}
+.nav a{color:#f0d6da; font-size:.9rem; padding:8px 12px; border-radius:9px; font-weight:600}
 .nav a:hover{background:rgba(255,255,255,.09); text-decoration:none; color:#fff}
 .nav a.nav-ghost{border:1px solid rgba(255,255,255,.25)}
 

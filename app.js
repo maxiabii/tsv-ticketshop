@@ -49,6 +49,10 @@
     return s;
   }
 
+  // Zwei getrennte Seiten: index.html = Shop für Käufer, verein.html = Vereinsbereich
+  var MODE = (typeof window !== 'undefined' && window.TSV_MODE === 'club') ? 'club' : 'shop';
+  function shopPath() { return location.pathname.replace(/verein\.html$/, 'index.html'); }
+
   // ---------------------------------------------------------------- storage
   var K = { events: 'tsv_demo_events_v1', orders: 'tsv_demo_orders_v1', scans: 'tsv_demo_scans_v1', plans: 'tsv_demo_plans_v1' };
   var SEED_EVENTS = [
@@ -263,7 +267,7 @@
     try { return { ok: true, data: JSON.parse(b64d(parts[1])) }; } catch (e) { return { ok: false }; }
   }
   function ticketUrl(order, ticket) {
-    return location.origin + location.pathname + '#/pruefen/' + payloadFor(order, ticket);
+    return location.origin + shopPath() + '#/pruefen/' + payloadFor(order, ticket);
   }
   function scanLog() { return load(K.scans, {}); }
   function scanStamp(code) { var m = scanLog(); return m[code] || null; }
@@ -319,7 +323,7 @@
       '<div class="card pad mt">' +
         '<h3>Für den Verein</h3>' +
         '<p class="muted" style="margin-bottom:14px">Der Vereinsbereich ist der Arbeitsplatz hinter dem Shop: Veranstaltung anlegen, Verkäufe verfolgen, Karten am Einlass prüfen.</p>' +
-        '<a class="btn btn-dark" href="#/verein">Zum Vereinsbereich</a>' +
+        '<a class="btn btn-dark" href="verein.html">Zum Vereinsbereich</a>' +
       '</div>';
   }
 
@@ -571,7 +575,9 @@
         '<button class="btn btn-dark" data-action="print">Karten drucken</button>' +
         '<a class="btn btn-ghost" href="#/">Weitere Karten kaufen</a>' +
       '</div>' +
-      '<p class="hint no-print">Zum Testen des Einlasses: im <a href="#/verein">Vereinsbereich</a> unter „Einlass“ einen Code eingeben oder den QR-Code mit der Handy-Kamera scannen.</p>';
+      (MODE === 'club'
+        ? '<p class="hint no-print">Am Einlass wird der QR-Code gescannt.</p>'
+        : '<p class="hint no-print">Am Einlass wird der QR-Code mit der Handy-Kamera gescannt.</p>');
   }
 
   // ---------------------------------------------------------------- admin
@@ -1071,11 +1077,11 @@
     var app = $('#app');
     var view = parts[0] || '';
 
-    // Umschalter Kunde / Verein
-    var swShop = document.getElementById('swShop'), swClub = document.getElementById('swClub');
-    if (swShop && swClub) {
-      swShop.className = view === 'verein' ? '' : 'on';
-      swClub.className = view === 'verein' ? 'on' : '';
+    // Seite trennen: im Shop gibt es keinen Vereinsbereich, im Verein keinen Shop-Bereich
+    if (MODE === 'club') {
+      if (view !== 'verein' && view !== 'pruefen' && view !== 'bestellung') { location.hash = '#/verein'; return; }
+    } else if (view === 'verein') {
+      location.hash = '#/'; return;
     }
 
     if (!view) app.innerHTML = viewHome();

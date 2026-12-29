@@ -339,11 +339,20 @@
     (ev.tables || []).forEach(function (t, ti) {
       var mine = all.filter(function (x) { return x.t === ti + 1; });
       var n = mine.length;
-      html += '<div class="tbl" style="left:' + t.x + '%;top:' + t.y + '%">' +
+      var rect = t.shape === 'rect';
+      html += '<div class="tbl' + (rect ? ' rect' : '') + '" style="left:' + t.x + '%;top:' + t.y + '%">' +
         '<span class="tbl-n">Tisch<br><b>' + (ti + 1) + '</b></span>';
       mine.forEach(function (x, k) {
-        var ang = (2 * Math.PI * k) / Math.max(n, 1) - Math.PI / 2;
-        var lx = 50 + 37 * Math.cos(ang), ly = 50 + 37 * Math.sin(ang);
+        var lx, ly;
+        if (rect) {
+          // eckiger Tisch: Plätze an den beiden Längsseiten
+          var oben = Math.ceil(n / 2), unten = n - oben;
+          if (k < oben) { lx = ((k + 0.5) / oben) * 100; ly = 0; }
+          else { lx = ((k - oben + 0.5) / Math.max(unten, 1)) * 100; ly = 100; }
+        } else {
+          var ang = (2 * Math.PI * k) / Math.max(n, 1) - Math.PI / 2;
+          lx = 50 + 37 * Math.cos(ang); ly = 50 + 37 * Math.sin(ang);
+        }
         html += '<button type="button" class="tseat' + (used[x.i] ? ' sold' : '') + '" data-action="seat" data-i="' + x.i + '"' +
           ' style="left:' + lx.toFixed(1) + '%;top:' + ly.toFixed(1) + '%"' +
           (used[x.i] ? ' disabled title="belegt"' : ' title="Tisch ' + (ti + 1) + ', Platz ' + x.s + '"') + '>' + x.s + '</button>';
@@ -682,15 +691,16 @@
   }
 
   // ---------------------------------------------------------------- Saalplan-Editor (Verein)
-  var draft = { tables: [], sel: -1, perTable: 8 };
-  function resetDraft() { draft = { tables: [], sel: -1, perTable: 8 }; }
+  var draft = { tables: [], sel: -1, perTable: 8, shape: 'round' };
+  function resetDraft() { draft = { tables: [], sel: -1, perTable: 8, shape: 'round' }; }
   function planTotal() { return draft.tables.reduce(function (n, t) { return n + t.seats; }, 0); }
   function renderPlanEditor() {
     var box = document.getElementById('planEdit');
     if (!box) return;
     var tables = draft.tables.map(function (x, i) {
-      return '<button type="button" class="pl-table' + (i === draft.sel ? ' sel' : '') + '" data-action="plan-select" data-idx="' + i + '"' +
-        ' style="left:' + x.x + '%;top:' + x.y + '%">Tisch ' + (i + 1) + '<span>' + x.seats + '</span></button>';
+      return '<button type="button" class="pl-table' + (x.shape === 'rect' ? ' rect' : '') + (i === draft.sel ? ' sel' : '') +
+        '" data-action="plan-select" data-idx="' + i + '" style="left:' + x.x + '%;top:' + x.y + '%">Tisch ' + (i + 1) +
+        '<span>' + x.seats + '</span></button>';
     }).join('');
     var sel = draft.sel >= 0 ? draft.tables[draft.sel] : null;
     box.innerHTML =
@@ -701,7 +711,16 @@
         '<div class="ptool"><span>Plätze pro neuem Tisch</span><div class="stepper sm">' +
           '<button type="button" data-action="plan-per-minus" aria-label="weniger">−</button><span>' + draft.perTable + '</span>' +
           '<button type="button" data-action="plan-per-plus" aria-label="mehr">+</button></div></div>' +
-        (sel ? '<div class="ptool ptool-sel"><span>Tisch ' + (draft.sel + 1) + ' · Plätze</span><div class="stepper sm">' +
+        '<div class="ptool"><span>Form neuer Tische</span><div class="seg">' +
+          '<button type="button" data-action="plan-new-shape" data-shape="round" class="' + (draft.shape === 'round' ? 'on' : '') + '">Rund</button>' +
+          '<button type="button" data-action="plan-new-shape" data-shape="rect" class="' + (draft.shape === 'rect' ? 'on' : '') + '">Eckig</button>' +
+        '</div></div>' +
+        (sel ? '<div class="ptool ptool-sel"><span>Tisch ' + (draft.sel + 1) + '</span>' +
+          '<div class="seg">' +
+            '<button type="button" data-action="plan-tbl-shape" data-shape="round" class="' + (sel.shape === 'rect' ? '' : 'on') + '">Rund</button>' +
+            '<button type="button" data-action="plan-tbl-shape" data-shape="rect" class="' + (sel.shape === 'rect' ? 'on' : '') + '">Eckig</button>' +
+          '</div>' +
+          '<div class="stepper sm">' +
           '<button type="button" data-action="plan-seat-minus" aria-label="weniger">−</button><span>' + sel.seats + '</span>' +
           '<button type="button" data-action="plan-seat-plus" aria-label="mehr">+</button></div>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-del">Tisch löschen</button></div>' : '') +
@@ -959,7 +978,8 @@
       draft.tables.push({
         x: Math.round(Math.max(10, Math.min(90, px)) * 10) / 10,
         y: Math.round(Math.max(11, Math.min(89, py)) * 10) / 10,
-        seats: draft.perTable
+        seats: draft.perTable,
+        shape: draft.shape
       });
       draft.sel = draft.tables.length - 1;
       renderPlanEditor();
@@ -975,6 +995,17 @@
         draft.tables.splice(draft.sel, 1);
         draft.sel = draft.tables.length ? Math.min(draft.sel, draft.tables.length - 1) : -1;
       }
+      renderPlanEditor();
+      return;
+    }
+    if (a === 'plan-new-shape') {
+      draft.shape = btn.getAttribute('data-shape');
+      renderPlanEditor();
+      return;
+    }
+    if (a === 'plan-tbl-shape') {
+      if (draft.sel < 0) return;
+      draft.tables[draft.sel].shape = btn.getAttribute('data-shape');
       renderPlanEditor();
       return;
     }
@@ -1129,7 +1160,7 @@
       var venue = ($('#evVenue').value || '').trim();
       var price = parseFloat($('#evPrice').value);
       var layout = ($('#evLayout') ? $('#evLayout').value : 'free');
-      var tables = layout === 'tables' ? draft.tables.map(function (t) { return { x: t.x, y: t.y, seats: t.seats }; }) : null;
+      var tables = layout === 'tables' ? draft.tables.map(function (t) { return { x: t.x, y: t.y, seats: t.seats, shape: t.shape || 'round' }; }) : null;
       var capacity = layout === 'tables' ? planTotal() : parseInt($('#evCap').value, 10);
       var desc = ($('#evDesc').value || '').trim();
       if (!name || !date || !time || !venue || !(price >= 0)) return;

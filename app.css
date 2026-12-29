@@ -297,3 +297,35 @@ tr:last-child td{border-bottom:0}
   .hero-crest{width:76px; order:-1}
   .seat{width:19px; height:19px; font-size:.58rem}
 }
+
+/* ---------- Saalplan mit Tischen ---------- */
+.planbox{position:relative; height:300px; border:1px solid var(--line); border-radius:12px;
+  background:radial-gradient(circle at 50% 0,#f7f9ff,#eef2fa); overflow:hidden; cursor:crosshair}
+.planbox-buy{cursor:default; height:340px}
+.plan-empty{position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  font-size:.82rem; color:var(--muted); text-align:center; padding:24px; line-height:1.5}
+.pl-table{position:absolute; width:58px; height:58px; transform:translate(-50%,-50%); border-radius:50%;
+  border:2px solid var(--navy); background:#fff; color:var(--navy); font-size:.62rem; font-weight:800;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
+  cursor:pointer; font-family:inherit; padding:0; line-height:1.1}
+.pl-table span{font-weight:600; font-size:.58rem; color:var(--muted)}
+.pl-table:hover{border-color:var(--blue); background:#f4f7ff}
+.pl-table.sel{background:var(--blue); border-color:var(--blue-dark); color:#fff}
+.pl-table.sel span{color:#dbe6ff}
+.tbl{position:absolute; width:100px; height:100px; transform:translate(-50%,-50%)}
+.tbl::before{content:''; position:absolute; left:50%; top:50%; width:46px; height:46px; transform:translate(-50%,-50%);
+  border-radius:50%; background:#e8eefb; border:1px solid #cfd8ec}
+.tbl-n{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font-size:.5rem; color:#42506e;
+  text-align:center; line-height:1; z-index:1}
+.tbl-n b{font-size:.82rem; color:var(--navy)}
+.tseat{position:absolute; width:20px; height:20px; margin:-10px 0 0 -10px; border-radius:50%; border:1px solid #ccd4e6;
+  background:#fff; color:#33415c; font-size:.52rem; font-weight:700; padding:0; cursor:pointer; font-family:inherit; z-index:2; box-shadow:0 0 0 2px #fff}
+.tseat:hover{border-color:var(--blue); background:#f4f7ff}
+.tseat.sel{background:var(--blue); border-color:var(--blue-dark); color:#fff}
+.tseat.sold{background:#e7eaf2; border-color:#e0e4ee; color:#b3bacb; cursor:not-allowed}
+.plan-tools{margin-top:12px; display:flex; flex-wrap:wrap; gap:14px; align-items:center}
+.ptool{display:flex; align-items:center; gap:8px; font-size:.85rem; color:var(--muted)}
+.ptool-sel{padding-left:14px; border-left:1px solid var(--line)}
+.stepper.sm{width:auto; border-radius:8px}
+.stepper.sm button{width:28px; height:28px; font-size:1rem}
+.stepper.sm span{min-width:26px; font-size:.9rem}

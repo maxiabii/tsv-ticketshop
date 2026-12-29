@@ -117,8 +117,23 @@
     for (var i = 0; i < ev.capacity; i++) if (!used[i]) free.push(i);
     return free;
   }
-  function seatLabel(i) {
-    return { row: Math.floor(i / 12) + 1, seat: (i % 12) + 1 };
+  // Tische: jedes Event kann einen eigenen Saalplan mit Tischen haben.
+  function tableSeats(ev) {
+    var out = [], i = 0;
+    (ev && ev.tables ? ev.tables : []).forEach(function (t, ti) {
+      for (var k = 0; k < t.seats; k++) { out.push({ i: i, t: ti + 1, s: k + 1, x: t.x, y: t.y }); i++; }
+    });
+    return out;
+  }
+  function seatLabel(i, ev) {
+    if (ev && ev.layout === 'tables') {
+      var hit = null;
+      tableSeats(ev).forEach(function (x) { if (x.i === i) hit = x; });
+      if (hit) return { tisch: hit.t, platz: hit.s, text: 'Tisch ' + hit.t + ' · Platz ' + hit.s, short: 'Tisch ' + hit.t + ', Platz ' + hit.s };
+      return { tisch: '?', platz: i + 1, text: 'Platz ' + (i + 1), short: 'Platz ' + (i + 1) };
+    }
+    var row = Math.floor(i / 12) + 1, seat = (i % 12) + 1;
+    return { row: row, seat: seat, text: 'Reihe ' + row + ' · Platz ' + seat, short: 'Reihe ' + row + ', Platz ' + seat };
   }
   function allCodes() {
     var out = {};
@@ -293,7 +308,12 @@
       '</div>';
   }
 
+  function legendHtml() {
+    return '<div class="legend"><span><i></i> frei</span><span><i class="sel"></i> ausgewählt</span><span><i class="sold"></i> belegt</span></div>';
+  }
+
   function seatMapHtml(ev) {
+    if (ev.layout === 'tables') return tableMapHtml(ev);
     var used = soldSeats(ev.id);
     var rows = Math.ceil(ev.capacity / 12);
     var html = '<div class="seatmap"><div class="stage">Bühne</div><div class="seatrows">';
@@ -308,7 +328,29 @@
       html += '</div>';
     }
     html += '</div>';
-    html += '<div class="legend"><span><i></i> frei</span><span><i class="sel"></i> ausgewählt</span><span><i class="sold"></i> belegt</span></div>';
+    html += legendHtml();
+    return html + '</div>';
+  }
+
+  // Saalplan mit Tischen (vom Verein selbst gesetzt)
+  function tableMapHtml(ev) {
+    var used = soldSeats(ev.id), all = tableSeats(ev);
+    var html = '<div class="seatmap"><div class="stage">Bühne</div><div class="planbox planbox-buy">';
+    (ev.tables || []).forEach(function (t, ti) {
+      var mine = all.filter(function (x) { return x.t === ti + 1; });
+      var n = mine.length;
+      html += '<div class="tbl" style="left:' + t.x + '%;top:' + t.y + '%">' +
+        '<span class="tbl-n">Tisch<br><b>' + (ti + 1) + '</b></span>';
+      mine.forEach(function (x, k) {
+        var ang = (2 * Math.PI * k) / Math.max(n, 1) - Math.PI / 2;
+        var lx = 50 + 37 * Math.cos(ang), ly = 50 + 37 * Math.sin(ang);
+        html += '<button type="button" class="tseat' + (used[x.i] ? ' sold' : '') + '" data-action="seat" data-i="' + x.i + '"' +
+          ' style="left:' + lx.toFixed(1) + '%;top:' + ly.toFixed(1) + '%"' +
+          (used[x.i] ? ' disabled title="belegt"' : ' title="Tisch ' + (ti + 1) + ', Platz ' + x.s + '"') + '>' + x.s + '</button>';
+      });
+      html += '</div>';
+    });
+    html += '</div>' + legendHtml();
     return html + '</div>';
   }
 
@@ -330,7 +372,7 @@
       box = '<h3>Karten kaufen</h3><div class="pill pill-red">Ausverkauft</div>';
     } else if (numbered) {
       box = '<h3>Platz wählen</h3>' +
-        '<p class="muted" style="font-size:.88rem;margin-bottom:12px">Tippe deine Plätze im Saalplan an – bis zu 8 Karten.</p>' +
+        '<p class="muted" style="font-size:.88rem;margin-bottom:12px">' + (ev.layout === 'tables' ? 'Tippe die Plätze an deinem Tisch an – bis zu 8 Karten.' : 'Tippe deine Plätze im Saalplan an – bis zu 8 Karten.') + '</p>' +
         seatMapHtml(ev) +
         '<div class="total"><span>Ausgewählt</span><strong id="total">0,00 €</strong></div>' +
         '<p class="hint" id="selInfo" style="margin-bottom:10px">Noch kein Platz gewählt.</p>' +
@@ -361,7 +403,7 @@
             fact(icon('calendar'), 'Termin', fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr') +
             fact(icon('pin'), 'Ort', esc(ev.venue)) +
             fact(icon('ticket'), 'Preis', eur(ev.price) + ' pro Karte, inkl. Vorverkaufsgebühr') +
-            fact(icon('seat'), 'Plätze', numbered ? 'Nummerierte Plätze – im Saalplan auswählen' : 'Freie Platzwahl im Saal') +
+            fact(icon('seat'), 'Plätze', ev.layout === 'tables' ? 'Tische mit Platznummer – im Saalplan auswählen' : (numbered ? 'Nummerierte Plätze – im Saalplan auswählen' : 'Freie Platzwahl im Saal')) +
           '</div>' +
           '<div class="progress" style="margin-top:6px"><i style="width:' + pct + '%"></i></div>' +
           '<p class="hint">' + sold + ' von ' + ev.capacity + ' Karten verkauft · ' + free + ' noch frei</p>' +
@@ -388,7 +430,7 @@
     }
     seats = seats.filter(function (i) { return !taken[i]; });
     if (!seats.length) return viewEvent(id);
-    var seatTxt = seats.map(function (i) { var x = seatLabel(i); return 'Reihe ' + x.row + ' · Platz ' + x.seat; }).join('<br>');
+    var seatTxt = seats.map(function (i) { return seatLabel(i, ev).text; }).join('<br>');
     var n2 = seats.length;
 
     return '' +
@@ -429,7 +471,9 @@
     if (!o) return notFound();
     var ev = getEvent(o.eventId) || { name: o.eventName, date: '', time: '', venue: '' };
     var tickets = o.tickets.map(function (t) {
-      var s = seatLabel(t.seatIndex);
+      var s = seatLabel(t.seatIndex, ev);
+      var k1 = s.tisch ? 'Tisch' : 'Reihe', v1 = s.tisch ? s.tisch : s.row;
+      var k2 = 'Platz', v2 = s.tisch ? s.platz : s.seat;
       return '' +
         '<div class="ticket">' +
           '<div class="ticket-left">' +
@@ -438,8 +482,8 @@
             '<h3 class="mt-s">' + esc(ev.name) + '</h3>' +
             '<div class="ev">' + fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr · ' + esc(ev.venue) + '</div>' +
             '<div class="ticket-meta">' +
-              '<div><b>Reihe</b>' + s.row + '</div>' +
-              '<div><b>Platz</b>' + s.seat + '</div>' +
+              '<div><b>' + k1 + '</b>' + v1 + '</div>' +
+              '<div><b>' + k2 + '</b>' + v2 + '</div>' +
               '<div><b>Preis</b>' + eur(o.unit) + '</div>' +
               '<div><b>Bestellung</b>' + esc(o.id) + '</div>' +
             '</div>' +
@@ -592,7 +636,7 @@
             '<div class="scan-list">' +
               (open.length ? open.map(function (x) {
                 return '<div><span><strong>' + esc(x.ticket.code) + '</strong><br><span class="muted" style="font-size:.78rem">' +
-                  esc(x.order.buyer.first + ' ' + x.order.buyer.last) + ' · Reihe ' + seatLabel(x.ticket.seatIndex).row + ' Platz ' + seatLabel(x.ticket.seatIndex).seat + '</span></span>' +
+                  esc(x.order.buyer.first + ' ' + x.order.buyer.last) + ' · ' + seatLabel(x.ticket.seatIndex, getEvent(x.order.eventId)).short + '</span></span>' +
                   (x.ticket.used
                     ? '<span class="pill pill-blue">eingelöst</span>'
                     : '<button class="btn btn-ghost btn-sm" data-action="door-quick" data-code="' + esc(x.ticket.code) + '">Prüfen</button>') +
@@ -616,7 +660,16 @@
           '<div class="field"><label for="evVenue">Ort</label><input id="evVenue" name="venue" required value="Mehrzweckhalle Reiterswiesen"></div>' +
           '<div class="field-row">' +
             '<div class="field"><label for="evPrice">Preis pro Karte (€)</label><input id="evPrice" name="price" type="number" min="0" step="0.5" required value="10"></div>' +
-            '<div class="field"><label for="evCap">Anzahl Karten</label><input id="evCap" name="capacity" type="number" min="1" step="1" required value="150"></div>' +
+            '<div class="field"><label for="evLayout">Platzvergabe</label><select id="evLayout" name="layout">' +
+              '<option value="tables" selected>Tische im Saalplan (selbst setzen)</option>' +
+              '<option value="rows">Feste Reihen mit Platznummer</option>' +
+              '<option value="free">Freie Platzwahl</option>' +
+            '</select></div>' +
+          '</div>' +
+          '<div class="field" id="capField" style="display:none"><label for="evCap">Anzahl Karten</label><input id="evCap" name="capacity" type="number" min="1" step="1" value="150"></div>' +
+          '<div class="field" id="planField"><label>Saalplan</label>' +
+            '<p class="hint" style="margin:0 0 8px">Klicke in den Plan, um einen Tisch zu setzen. Die Tische heißen automatisch Tisch 1, Tisch 2, …</p>' +
+            '<div id="planEdit"></div>' +
           '</div>' +
           '<div class="field"><label for="evDesc">Beschreibung</label><textarea id="evDesc" name="desc" rows="3" placeholder="Was erwartet die Gäste?"></textarea></div>' +
           '<div style="display:flex;gap:10px"><button class="btn btn-primary" type="submit">Veranstaltung anlegen</button>' +
@@ -626,6 +679,35 @@
     }
 
     return head + body;
+  }
+
+  // ---------------------------------------------------------------- Saalplan-Editor (Verein)
+  var draft = { tables: [], sel: -1, perTable: 8 };
+  function resetDraft() { draft = { tables: [], sel: -1, perTable: 8 }; }
+  function planTotal() { return draft.tables.reduce(function (n, t) { return n + t.seats; }, 0); }
+  function renderPlanEditor() {
+    var box = document.getElementById('planEdit');
+    if (!box) return;
+    var tables = draft.tables.map(function (x, i) {
+      return '<button type="button" class="pl-table' + (i === draft.sel ? ' sel' : '') + '" data-action="plan-select" data-idx="' + i + '"' +
+        ' style="left:' + x.x + '%;top:' + x.y + '%">Tisch ' + (i + 1) + '<span>' + x.seats + '</span></button>';
+    }).join('');
+    var sel = draft.sel >= 0 ? draft.tables[draft.sel] : null;
+    box.innerHTML =
+      '<div class="planbox" data-action="plan-add">' +
+        (draft.tables.length ? '' : '<span class="plan-empty">In den Plan klicken, um den ersten Tisch zu setzen</span>') + tables +
+      '</div>' +
+      '<div class="plan-tools">' +
+        '<div class="ptool"><span>Plätze pro neuem Tisch</span><div class="stepper sm">' +
+          '<button type="button" data-action="plan-per-minus" aria-label="weniger">−</button><span>' + draft.perTable + '</span>' +
+          '<button type="button" data-action="plan-per-plus" aria-label="mehr">+</button></div></div>' +
+        (sel ? '<div class="ptool ptool-sel"><span>Tisch ' + (draft.sel + 1) + ' · Plätze</span><div class="stepper sm">' +
+          '<button type="button" data-action="plan-seat-minus" aria-label="weniger">−</button><span>' + sel.seats + '</span>' +
+          '<button type="button" data-action="plan-seat-plus" aria-label="mehr">+</button></div>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-del">Tisch löschen</button></div>' : '') +
+        '<p class="hint" style="margin:8px 0 0">' + draft.tables.length + ' Tisch' + (draft.tables.length === 1 ? '' : 'e') +
+          ' · ' + planTotal() + ' Plätze gesamt' + (draft.tables.length ? ' · Tisch antippen, um die Plätze zu ändern' : '') + '</p>' +
+      '</div>';
   }
 
   function stat(val, label) {
@@ -659,9 +741,9 @@
       var d = pay.data;
       var known = findTicket(d.c);
       usedAt = (known && known.ticket.usedAt) || scanStamp(d.c);
-      var seat = seatLabel(d.s);
+      var seat = seatLabel(d.s, getEvent(d.e));
       sub = esc(d.k) + ' · ' + esc(d.n) + (d.d ? ' · ' + fmtDate(d.d) + ' · ' + esc(d.t) + ' Uhr' : '') +
-        '<br>Reihe ' + seat.row + ' · Platz ' + seat.seat + ' · Ticket ' + esc(d.c);
+        '<br>' + seat.text + ' · Ticket ' + esc(d.c);
       if (usedAt) { cls = 'check-warn'; title = 'Bereits eingelöst'; }
       else { cls = 'check-ok'; title = 'Gültiges Ticket'; }
     } else {
@@ -670,10 +752,10 @@
         cls = 'check-bad'; title = 'Ungültiges Ticket';
         sub = 'Dieser Code gehört zu keiner verkauften Karte. Bitte an der Abendkasse melden.';
       } else {
-        var s2 = seatLabel(hit.ticket.seatIndex);
         var ev = getEvent(hit.order.eventId);
+        var s2 = seatLabel(hit.ticket.seatIndex, ev);
         sub = esc(hit.order.buyer.first + ' ' + hit.order.buyer.last) + ' · ' + (ev ? esc(ev.name) : '') +
-          '<br>Reihe ' + s2.row + ' · Platz ' + s2.seat + ' · Bestellung ' + esc(hit.order.id);
+          '<br>' + s2.text + ' · Bestellung ' + esc(hit.order.id);
         usedAt = hit.ticket.usedAt || scanStamp(code);
         if (usedAt) { cls = 'check-warn'; title = 'Bereits eingelöst'; }
         else { cls = 'check-ok'; title = 'Gültiges Ticket'; }
@@ -794,7 +876,7 @@
     if (info) {
       info.textContent = picked.length
         ? picked.slice().sort(function (a, b) { return a - b; }).map(function (i) {
-            var s = seatLabel(i); return 'Reihe ' + s.row + ', Platz ' + s.seat;
+            return seatLabel(i, ev).text.replace(' · ', ', ');
           }).join('  ·  ')
         : 'Noch kein Platz gewählt.';
     }
@@ -836,6 +918,7 @@
     window.scrollTo(0, 0);
     qty = 1;
     picked = [];
+    if (document.getElementById('planEdit')) renderPlanEditor();
     var el = $('#doorCode');
     if (el) el.focus();
   }
@@ -867,6 +950,44 @@
       if (pos >= 0) { picked.splice(pos, 1); btn.classList.remove('sel'); }
       else if (picked.length < 8) { picked.push(idx); btn.classList.add('sel'); }
       updateSelection();
+      return;
+    }
+
+    if (a === 'plan-add') {
+      var pb = btn.getBoundingClientRect();
+      var px = ((e.clientX - pb.left) / pb.width) * 100, py = ((e.clientY - pb.top) / pb.height) * 100;
+      draft.tables.push({
+        x: Math.round(Math.max(10, Math.min(90, px)) * 10) / 10,
+        y: Math.round(Math.max(11, Math.min(89, py)) * 10) / 10,
+        seats: draft.perTable
+      });
+      draft.sel = draft.tables.length - 1;
+      renderPlanEditor();
+      return;
+    }
+    if (a === 'plan-select') {
+      draft.sel = parseInt(btn.getAttribute('data-idx'), 10);
+      renderPlanEditor();
+      return;
+    }
+    if (a === 'plan-del') {
+      if (draft.sel >= 0) {
+        draft.tables.splice(draft.sel, 1);
+        draft.sel = draft.tables.length ? Math.min(draft.sel, draft.tables.length - 1) : -1;
+      }
+      renderPlanEditor();
+      return;
+    }
+    if (a === 'plan-per-plus' || a === 'plan-per-minus') {
+      draft.perTable = Math.max(2, Math.min(16, draft.perTable + (a === 'plan-per-plus' ? 1 : -1)));
+      renderPlanEditor();
+      return;
+    }
+    if (a === 'plan-seat-plus' || a === 'plan-seat-minus') {
+      if (draft.sel < 0) return;
+      var dt = draft.tables[draft.sel];
+      dt.seats = Math.max(1, Math.min(16, dt.seats + (a === 'plan-seat-plus' ? 1 : -1)));
+      renderPlanEditor();
       return;
     }
 
@@ -905,6 +1026,7 @@
     if (a === 'tab') {
       e.preventDefault();
       var tab = btn.getAttribute('data-tab');
+      if (tab === 'neu') resetDraft();
       location.hash = '#/verein/' + tab;
       return;
     }
@@ -950,6 +1072,15 @@
   });
 
   // checkout submit
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.id === 'evLayout') {
+      var v = e.target.value;
+      var cap = document.getElementById('capField'), plan = document.getElementById('planField');
+      if (cap) cap.style.display = v === 'tables' ? 'none' : '';
+      if (plan) plan.style.display = v === 'tables' ? '' : 'none';
+    }
+  });
+
   document.addEventListener('submit', function (e) {
     var form = e.target;
 
@@ -997,9 +1128,13 @@
       var time = $('#evTime').value;
       var venue = ($('#evVenue').value || '').trim();
       var price = parseFloat($('#evPrice').value);
-      var capacity = parseInt($('#evCap').value, 10);
+      var layout = ($('#evLayout') ? $('#evLayout').value : 'free');
+      var tables = layout === 'tables' ? draft.tables.map(function (t) { return { x: t.x, y: t.y, seats: t.seats }; }) : null;
+      var capacity = layout === 'tables' ? planTotal() : parseInt($('#evCap').value, 10);
       var desc = ($('#evDesc').value || '').trim();
-      if (!name || !date || !time || !venue || !(price >= 0) || !(capacity > 0)) return;
+      if (!name || !date || !time || !venue || !(price >= 0)) return;
+      if (layout === 'tables' && (!tables || !tables.length)) { toast('Bitte mindestens einen Tisch in den Saalplan setzen'); return; }
+      if (!(capacity > 0)) { toast('Bitte die Anzahl der Plätze angeben'); return; }
       var list = events();
       var id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + date.slice(0, 4);
       var n = 2;
@@ -1008,7 +1143,9 @@
         id: id, name: name, date: date, time: time, venue: venue,
         price: price, capacity: capacity,
         desc: desc || 'Karten für ' + name + '.',
-        tag: 'Freie Platzwahl'
+        layout: layout,
+        tables: tables || undefined,
+        tag: layout === 'tables' ? 'Tische mit Platznummer' : (layout === 'rows' ? 'Sitzung mit Platznummer' : 'Freie Platzwahl')
       });
       save(K.events, list);
       location.hash = '#/verein/veranstaltungen';
@@ -1038,10 +1175,10 @@
       out.innerHTML = '<div class="check-result check-bad"><h3>Ungültig</h3><p>Dieser Code gehört zu keiner verkauften Karte.</p></div>';
       return;
     }
-    var s = seatLabel(hit.ticket.seatIndex);
     var ev = getEvent(hit.order.eventId);
+    var s = seatLabel(hit.ticket.seatIndex, ev);
     var who = esc(hit.order.buyer.first + ' ' + hit.order.buyer.last) + ' · ' + (ev ? esc(ev.name) : '') +
-      '<br>Reihe ' + s.row + ' · Platz ' + s.seat + ' · Bestellung ' + esc(hit.order.id);
+      '<br>' + s.text + ' · Bestellung ' + esc(hit.order.id);
     var stamp = hit.ticket.usedAt || scanStamp(code);
     if (stamp) {
       out.innerHTML = '<div class="check-result check-warn"><h3>Bereits eingelöst</h3><p>' + who +

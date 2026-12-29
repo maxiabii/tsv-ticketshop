@@ -561,7 +561,7 @@
     var o = findOrder(orderId);
     if (!o) return notFound();
     var ev = getEvent(o.eventId) || { name: o.eventName, date: '', time: '', venue: '' };
-    var tickets = o.tickets.map(function (t) {
+    var tickets = o.tickets.map(function (t, ti) {
       var s = seatLabel(t.seatIndex, ev);
       var k1 = s.tisch ? 'Tisch' : 'Reihe', v1 = s.tisch ? s.tisch : s.row;
       var k2 = 'Platz', v2 = s.tisch ? s.platz : s.seat;
@@ -578,9 +578,11 @@
               '<div><b>Bestellung</b>' + esc(o.id) + '</div>' +
             '</div>' +
             '<div class="ticket-holder">' +
-              '<span>Auf den Namen von <strong>' + esc(o.buyer.first + ' ' + o.buyer.last) + '</strong></span>' +
+              '<span>Auf den Namen von <strong>' + esc(o.buyer.first + ' ' + o.buyer.last) + '</strong>' +
+                (o.count > 1 ? ' · Ticket ' + (ti + 1) + ' von ' + o.count : '') + '</span>' +
               (t.type ? '<span class="pill pill-soft">' + esc(t.type) + '</span>' : '') +
             '</div>' +
+            '<p class="ticket-note">Bitte den QR-Code am Eingang vorzeigen. Karten sind übertragbar.</p>' +
             '<div class="ticket-demo">Demo · kein gültiges Ticket · Beispieldaten</div>' +
           '</div>' +
           '<div class="ticket-right">' +

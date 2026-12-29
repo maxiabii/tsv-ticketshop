@@ -1,0 +1,884 @@
+/* TSV Reiterswiesen – Karten online (Demo)
+   Statische Demo ohne Server: Veranstaltungen und Bestellungen liegen im Browser (localStorage). */
+(function () {
+  'use strict';
+
+  // ---------------------------------------------------------------- utilities
+  var WD = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+  var MO = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  // inline SVG icons (no emoji: they render inconsistently across devices)
+  var ICON = {
+    calendar: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>',
+    ticket: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6z"/><path d="M12 7v10" stroke-dasharray="2 3"/></svg>',
+    users: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><path d="M16 5.4a3 3 0 0 1 0 5.2M17.5 20a5.5 5.5 0 0 0-2-4.3"/></svg>',
+    seat: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6.5 10V6.5A2.5 2.5 0 0 1 9 4h6a2.5 2.5 0 0 1 2.5 2.5V10"/><rect x="4.5" y="10" width="15" height="6" rx="1.6"/><path d="M7.5 16v4M16.5 16v4"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4.5" y="10" width="15" height="10" rx="2.6"/><path d="M8 10V7.6a4 4 0 0 1 8 0V10"/></svg>',
+    mail: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5.5" width="18" height="13" rx="2.6"/><path d="m4 7.5 8 5.5 8-5.5"/></svg>',
+    back: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 0 14H8"/></svg>',
+    camera: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h3l1.6-2h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.2" r="3.3"/></svg>'
+  };
+  function icon(n) { return ICON[n] || ''; }
+
+  function eur(n) { return Number(n).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }); }
+  function parseDate(iso) { var p = iso.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
+  function fmtDate(iso) {
+    var dt = parseDate(iso);
+    return WD[dt.getDay()] + ', ' + dt.getDate() + '. ' + MO[dt.getMonth()] + ' ' + dt.getFullYear();
+  }
+  function fmtShort(iso) {
+    var dt = parseDate(iso);
+    return { d: String(dt.getDate()), m: MO[dt.getMonth()].slice(0, 3) };
+  }
+  function fmtStamp(iso) {
+    var dt = new Date(iso);
+    return dt.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) +
+      ', ' + dt.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
+  }
+  var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function rand(n) {
+    var s = '';
+    for (var i = 0; i < (n || 4); i++) s += ALPHA[Math.floor(Math.random() * ALPHA.length)];
+    return s;
+  }
+
+  // ---------------------------------------------------------------- storage
+  var K = { events: 'tsv_demo_events_v1', orders: 'tsv_demo_orders_v1' };
+  var SEED_EVENTS = [
+    {
+      id: 'faschingssitzung-2027',
+      name: 'Faschingssitzung 2027',
+      date: '2027-01-30',
+      time: '19:30',
+      venue: 'Mehrzweckhalle Reiterswiesen',
+      price: 12,
+      capacity: 216,
+      desc: 'Der Klassiker zum Start in die fünfte Jahreszeit: Büttenreden, Tanzgarden und die Prunksitzung des TSV. Einlass ab 18:30 Uhr, Saal bestuhlt mit nummerierten Plätzen.',
+      tag: 'Sitzung mit Platznummer'
+    },
+    {
+      id: 'kinderfasching-2027',
+      name: 'Kinderfasching',
+      date: '2027-02-09',
+      time: '14:11',
+      venue: 'Mehrzweckhalle Reiterswiesen',
+      price: 5,
+      capacity: 120,
+      desc: 'Faschingsdienstag für die ganze Familie: Spiele, Musik und Kostümprämierung. Freie Platzwahl, Kinder unter 6 Jahren haben freien Eintritt.',
+      tag: 'Freie Platzwahl'
+    }
+  ];
+
+  function load(key, fallback) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) { return fallback; }
+  }
+  function save(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+  function events() {
+    var evs = load(K.events, null);
+    if (!evs || !evs.length) { save(K.events, SEED_EVENTS); return SEED_EVENTS.slice(); }
+    return evs;
+  }
+  function getEvent(id) {
+    var found = null;
+    events().forEach(function (e) { if (e.id === id) found = e; });
+    return found;
+  }
+  function orders() { return load(K.orders, []); }
+  function ordersFor(eventId) {
+    return orders().filter(function (o) { return o.eventId === eventId; });
+  }
+  function soldSeats(eventId) {
+    var set = {};
+    ordersFor(eventId).forEach(function (o) {
+      o.tickets.forEach(function (t) { set[t.seatIndex] = true; });
+    });
+    return set;
+  }
+  function soldCount(eventId) {
+    return ordersFor(eventId).reduce(function (n, o) { return n + o.tickets.length; }, 0);
+  }
+  function revenue(eventId) {
+    return ordersFor(eventId).reduce(function (n, o) { return n + o.total; }, 0);
+  }
+  function freeSeats(ev) {
+    var used = soldSeats(ev.id), free = [];
+    for (var i = 0; i < ev.capacity; i++) if (!used[i]) free.push(i);
+    return free;
+  }
+  function seatLabel(i) {
+    return { row: Math.floor(i / 12) + 1, seat: (i % 12) + 1 };
+  }
+  function allCodes() {
+    var out = {};
+    orders().forEach(function (o) { o.tickets.forEach(function (t) { out[t.code] = true; }); });
+    return out;
+  }
+  function newCode() {
+    var used = allCodes(), c;
+    do { c = 'TSV-' + rand(4) + '-' + rand(4); } while (used[c]);
+    return c;
+  }
+
+  // ---------------------------------------------------------------- orders
+  function createOrder(ev, count, buyer, pay) {
+    var list = orders();
+    var free = freeSeats(ev).slice(0, count);
+    var seq = list.length + 1;
+    var order = {
+      id: 'TSV-2027-' + String(seq).padStart(4, '0'),
+      eventId: ev.id,
+      eventName: ev.name,
+      createdAt: new Date().toISOString(),
+      buyer: buyer,
+      count: count,
+      unit: ev.price,
+      total: count * ev.price,
+      pay: pay,
+      tickets: free.map(function (si) {
+        return { code: newCode(), seatIndex: si, used: false, usedAt: null };
+      })
+    };
+    list.push(order);
+    save(K.orders, list);
+    return order;
+  }
+  function findOrder(id) {
+    var found = null;
+    orders().forEach(function (o) { if (o.id === id) found = o; });
+    return found;
+  }
+  function findTicket(code) {
+    var norm = normalizeCode(code), hit = null;
+    orders().forEach(function (o) {
+      o.tickets.forEach(function (t) {
+        if (t.code === norm) hit = { order: o, ticket: t };
+      });
+    });
+    return hit;
+  }
+  function normalizeCode(s) {
+    return String(s || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  }
+  function redeem(eventId, code) {
+    var list = orders(), done = null;
+    list.forEach(function (o) {
+      if (o.eventId !== eventId) return;
+      o.tickets.forEach(function (t) {
+        if (t.code === code && !t.used) { t.used = true; t.usedAt = new Date().toISOString(); done = { order: o, ticket: t }; }
+      });
+    });
+    if (done) save(K.orders, list);
+    return done;
+  }
+
+  // ---------------------------------------------------------------- QR
+  function qrSvg(text) {
+    try {
+      var qr = qrcode(0, 'M');
+      qr.addData(text);
+      qr.make();
+      return qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true });
+    } catch (e) {
+      return '<div class="muted">QR-Code nicht verfügbar</div>';
+    }
+  }
+  function ticketUrl(code) {
+    return location.origin + location.pathname + '#/pruefen/' + code;
+  }
+
+  // ---------------------------------------------------------------- admin session
+  var ADMIN_PIN = '4711';
+  function isAdmin() { try { return sessionStorage.getItem('tsv_demo_admin') === '1'; } catch (e) { return false; } }
+  function setAdmin(v) { try { v ? sessionStorage.setItem('tsv_demo_admin', '1') : sessionStorage.removeItem('tsv_demo_admin'); } catch (e) {} }
+
+  // ---------------------------------------------------------------- views
+  function viewHome() {
+    var evs = events().slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    var cards = evs.map(function (ev) {
+      var s = fmtShort(ev.date), sold = soldCount(ev.id), free = ev.capacity - sold;
+      var pct = Math.round((sold / ev.capacity) * 100);
+      return '' +
+        '<article class="event-card">' +
+          '<div class="event-top">' +
+            '<div class="date-badge"><span class="d">' + s.d + '</span><span class="m">' + esc(s.m) + '</span></div>' +
+            '<div><h3>' + esc(ev.name) + '</h3><div class="sub">' + esc(ev.time) + ' Uhr · ' + esc(ev.venue) + '</div></div>' +
+          '</div>' +
+          '<div class="event-body">' +
+            '<p class="desc">' + esc(ev.desc).slice(0, 165) + (ev.desc.length > 165 ? '…' : '') + '</p>' +
+            '<div class="meta"><span>' + icon('ticket') + ' ' + esc(ev.tag || 'Freie Platzwahl') + '</span><span>' + icon('users') + ' ' + free + ' von ' + ev.capacity + ' frei</span></div>' +
+            '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
+            '<div class="event-foot">' +
+              '<div class="price">' + eur(ev.price) + ' <small>/ Karte</small></div>' +
+              (free > 0
+                ? '<a class="btn btn-primary" href="#/event/' + ev.id + '">Karten kaufen</a>'
+                : '<span class="pill pill-red">Ausverkauft</span>') +
+            '</div>' +
+          '</div>' +
+        '</article>';
+    }).join('');
+
+    return '' +
+      '<section class="hero">' +
+        '<h1>Karten online kaufen – ohne Anstehen an der Abendkasse.</h1>' +
+        '<p>Veranstaltungen des TSV Reiterswiesen: Platz aussuchen, online bezahlen, Ticket mit QR-Code aufs Handy. Am Eingang wird der Code gescannt, fertig.</p>' +
+        '<div class="hero-badges">' +
+          '<div class="hero-badge">✓ Bezahlung in 1 Minute</div>' +
+          '<div class="hero-badge">✓ Ticket sofort auf dem Handy</div>' +
+          '<div class="hero-badge">✓ Kein Kartenchaos am Eingang</div>' +
+        '</div>' +
+      '</section>' +
+      '<div class="page-head mt"><h2>Kommende Veranstaltungen</h2>' +
+        '<p class="muted" style="margin:0">Karten sind übertragbar – einfach den QR-Code weitergeben.</p></div>' +
+      '<div class="event-grid">' + cards + '</div>' +
+      '<div class="card pad mt">' +
+        '<h3>Für den Verein</h3>' +
+        '<p class="muted" style="margin-bottom:14px">Der Vereinsbereich ist der Arbeitsplatz hinter dem Shop: Veranstaltung anlegen, Verkäufe verfolgen, Karten am Einlass prüfen.</p>' +
+        '<a class="btn btn-dark" href="#/verein">Zum Vereinsbereich</a>' +
+      '</div>';
+  }
+
+  function viewEvent(id) {
+    var ev = getEvent(id);
+    if (!ev) return notFound();
+    var free = freeSeats(ev).length, sold = soldCount(ev.id), pct = Math.round((sold / ev.capacity) * 100);
+    var max = Math.min(8, free);
+    return '' +
+      '<p class="muted" style="margin-bottom:14px"><a href="#/">← Alle Veranstaltungen</a></p>' +
+      '<div class="detail-grid">' +
+        '<div class="card pad detail-main">' +
+          '<span class="pill pill-gold">' + esc(ev.tag || 'Freie Platzwahl') + '</span>' +
+          '<h1 class="mt-s">' + esc(ev.name) + '</h1>' +
+          '<p class="muted">' + esc(ev.desc) + '</p>' +
+          '<div class="fact-list">' +
+            fact(icon('calendar'), 'Termin', fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr') +
+            fact(icon('pin'), 'Ort', esc(ev.venue)) +
+            fact(icon('ticket'), 'Preis', eur(ev.price) + ' pro Karte, inkl. Vorverkaufsgebühr') +
+            fact(icon('seat'), 'Plätze', ev.tag && /Platznummer/.test(ev.tag) ? 'Nummerierte Plätze, werden automatisch zugeteilt' : 'Freie Platzwahl im Saal') +
+          '</div>' +
+          '<div class="progress" style="margin-top:6px"><i style="width:' + pct + '%"></i></div>' +
+          '<p class="hint">' + sold + ' von ' + ev.capacity + ' Karten verkauft · ' + free + ' noch frei</p>' +
+        '</div>' +
+        '<div class="card pad buy-box">' +
+          '<h3>Karten kaufen</h3>' +
+          '<p class="muted" style="font-size:.88rem;margin-bottom:14px">Wähle die Anzahl. Der Preis pro Karte beträgt ' + eur(ev.price) + '.</p>' +
+          (free > 0 ? '' +
+            '<label for="qty">Anzahl Karten</label>' +
+            '<div class="stepper">' +
+              '<button type="button" data-action="qty-minus" aria-label="weniger">−</button>' +
+              '<span id="qty">1</span>' +
+              '<button type="button" data-action="qty-plus" aria-label="mehr">+</button>' +
+            '</div>' +
+            '<div class="total"><span>Gesamt</span><strong id="total">' + eur(ev.price) + '</strong></div>' +
+            '<button class="btn btn-primary btn-block mt-s" data-action="to-checkout" data-event="' + ev.id + '" data-max="' + max + '">Weiter zur Kasse</button>' +
+            '<div class="trust">' +
+              '<div>' + icon('lock') + ' Sichere Bezahlung (Demo)</div>' +
+              '<div>' + icon('mail') + ' Tickets direkt nach dem Kauf</div>' +
+              '<div>' + icon('back') + ' Rückgabe bis 7 Tage vorher</div>' +
+            '</div>'
+          : '<div class="pill pill-red">Ausverkauft</div>') +
+        '</div>' +
+      '</div>';
+  }
+
+  function fact(ico, label, val) {
+    return '<div class="fact"><div class="ico">' + ico + '</div><div><b>' + label + '</b><span>' + val + '</span></div></div>';
+  }
+
+  function viewCheckout(id, count) {
+    var ev = getEvent(id);
+    if (!ev) return notFound();
+    var n = Math.max(1, Math.min(parseInt(count, 10) || 1, freeSeats(ev).length));
+    return '' +
+      '<p class="muted" style="margin-bottom:14px"><a href="#/event/' + ev.id + '">← Zurück zur Veranstaltung</a></p>' +
+      '<h1>Kasse</h1>' +
+      '<p class="muted" style="margin-bottom:22px">' + esc(ev.name) + ' · ' + fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr</p>' +
+      '<form id="checkoutForm" class="checkout-grid" novalidate>' +
+        '<div class="card pad">' +
+          '<h2 style="font-size:1.1rem">Deine Daten</h2>' +
+          '<p class="muted" style="font-size:.85rem">Die Karten kommen an diese E-Mail-Adresse.</p>' +
+          '<div class="field-row">' +
+            '<div class="field"><label for="fn">Vorname</label><input id="fn" name="first" required autocomplete="given-name" placeholder="Maxi"></div>' +
+            '<div class="field"><label for="ln">Nachname</label><input id="ln" name="last" required autocomplete="family-name" placeholder="Mustermann"></div>' +
+          '</div>' +
+          '<div class="field"><label for="em">E-Mail</label><input id="em" name="email" type="email" required autocomplete="email" placeholder="name@beispiel.de"></div>' +
+          '<div class="field"><label for="ph">Telefon (optional)</label><input id="ph" name="phone" autocomplete="tel" placeholder="Für Rückfragen am Veranstaltungstag"></div>' +
+          '<h2 style="font-size:1.1rem;margin-top:22px">Zahlung</h2>' +
+          '<label class="pay-option selected"><input type="radio" name="pay" value="Karte" checked><span><span class="po-main">Karte</span><span class="po-sub">Visa, Mastercard, Girocard</span></span></label>' +
+          '<label class="pay-option"><input type="radio" name="pay" value="PayPal"><span><span class="po-main">PayPal</span><span class="po-sub">Mit dem PayPal-Konto bezahlen</span></span></label>' +
+          '<label class="pay-option"><input type="radio" name="pay" value="Überweisung"><span><span class="po-main">Überweisung</span><span class="po-sub">Karten werden nach Zahlungseingang freigeschaltet</span></span></label>' +
+          '<div class="notice notice-warn mt-s"><strong>Demo:</strong> Es wird kein Geld abgebucht. In der echten Version läuft die Zahlung über einen Zahlungsanbieter und das Geld geht direkt auf das Vereinskonto.</div>' +
+        '</div>' +
+        '<div class="card pad">' +
+          '<h2 style="font-size:1.1rem">Übersicht</h2>' +
+          '<div class="summary-line"><span>' + esc(ev.name) + '</span><span>' + n + '×</span></div>' +
+          '<div class="summary-line"><span>Preis pro Karte</span><span>' + eur(ev.price) + '</span></div>' +
+          '<div class="summary-line"><span>Vorverkaufsgebühr</span><span>0,00 €</span></div>' +
+          '<div class="summary-line total"><span>Gesamt</span><span>' + eur(ev.price * n) + '</span></div>' +
+          '<button class="btn btn-primary btn-block mt" type="submit" data-event="' + ev.id + '" data-count="' + n + '">Jetzt kaufen · ' + eur(ev.price * n) + '</button>' +
+          '<p class="hint" style="text-align:center">Mit dem Kauf akzeptierst du die Bedingungen des Vereins.</p>' +
+        '</div>' +
+      '</form>';
+  }
+
+  function viewOrder(orderId) {
+    var o = findOrder(orderId);
+    if (!o) return notFound();
+    var ev = getEvent(o.eventId) || { name: o.eventName, date: '', time: '', venue: '' };
+    var tickets = o.tickets.map(function (t) {
+      var s = seatLabel(t.seatIndex);
+      return '' +
+        '<div class="ticket">' +
+          '<div class="ticket-left">' +
+            '<span class="pill pill-blue">Eintrittskarte</span>' +
+            '<h3 class="mt-s">' + esc(ev.name) + '</h3>' +
+            '<div class="ev">' + fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr · ' + esc(ev.venue) + '</div>' +
+            '<div class="ticket-meta">' +
+              '<div><b>Reihe</b>' + s.row + '</div>' +
+              '<div><b>Platz</b>' + s.seat + '</div>' +
+              '<div><b>Preis</b>' + eur(o.unit) + '</div>' +
+              '<div><b>Bestellung</b>' + esc(o.id) + '</div>' +
+            '</div>' +
+            '<p class="hint" style="margin-top:14px">Auf den Namen von ' + esc(o.buyer.first + ' ' + o.buyer.last) + ' gebucht. Vorzeigen am Eingang – fertig.</p>' +
+          '</div>' +
+          '<div class="ticket-right">' +
+            qrSvg(ticketUrl(t.code)) +
+            '<div class="ticket-code">' + esc(t.code) + '</div>' +
+            '<div class="ticket-stub-note">Am Eingang scannen</div>' +
+          '</div>' +
+        '</div>';
+    }).join('');
+
+    return '' +
+      '<div class="success-head no-print">' +
+        '<div class="check-circle">✓</div>' +
+        '<div><h1 style="margin-bottom:2px">Kauf abgeschlossen</h1>' +
+        '<p class="muted" style="margin:0">Bestellnummer ' + esc(o.id) + ' · ' + o.count + ' Karte' + (o.count > 1 ? 'n' : '') + ' · ' + eur(o.total) + '</p></div>' +
+      '</div>' +
+      '<div class="notice no-print" style="margin-bottom:20px">' +
+        'Deine Karten liegen hier direkt zum Vorzeigen und Ausdrucken bereit. Im echten Betrieb gehen sie zusätzlich per E-Mail an <strong>' + esc(o.buyer.email) + '</strong>.' +
+      '</div>' +
+      tickets +
+      '<div class="no-print mt" style="display:flex;gap:12px;flex-wrap:wrap">' +
+        '<button class="btn btn-dark" data-action="print">Karten drucken</button>' +
+        '<a class="btn btn-ghost" href="#/">Weitere Karten kaufen</a>' +
+      '</div>' +
+      '<p class="hint no-print">Zum Testen des Einlasses: im <a href="#/verein">Vereinsbereich</a> unter „Einlass“ einen Code eingeben oder den QR-Code mit der Handy-Kamera scannen.</p>';
+  }
+
+  // ---------------------------------------------------------------- admin
+  function viewAdmin(tab) {
+    if (!isAdmin()) return viewPin();
+    tab = tab || 'uebersicht';
+    var evs = events();
+    var allOrders = orders();
+    var totalRevenue = allOrders.reduce(function (n, o) { return n + o.total; }, 0);
+    var totalTickets = allOrders.reduce(function (n, o) { return n + o.tickets.length; }, 0);
+    var avg = allOrders.length ? totalRevenue / allOrders.length : 0;
+
+    var head = '' +
+      '<div class="admin-head">' +
+        '<div><h1 style="margin-bottom:2px">Vereinsbereich</h1>' +
+        '<p class="muted" style="margin:0">TSV Reiterswiesen · Kartenvorverkauf</p></div>' +
+        '<div style="display:flex;gap:10px"><a class="btn btn-ghost btn-sm" href="#/">Zum Shop</a>' +
+        '<button class="btn btn-ghost btn-sm" data-action="logout">Abmelden</button></div>' +
+      '</div>' +
+      '<div class="tabs">' +
+        '<button data-action="tab" data-tab="uebersicht" class="' + (tab === 'uebersicht' ? 'active' : '') + '">Übersicht</button>' +
+        '<button data-action="tab" data-tab="veranstaltungen" class="' + (tab === 'veranstaltungen' ? 'active' : '') + '">Veranstaltungen</button>' +
+        '<button data-action="tab" data-tab="bestellungen" class="' + (tab === 'bestellungen' ? 'active' : '') + '">Bestellungen</button>' +
+        '<button data-action="tab" data-tab="einlass" class="' + (tab === 'einlass' ? 'active' : '') + '">Einlass</button>' +
+      '</div>';
+
+    var body = '';
+    if (tab === 'uebersicht') {
+      body = '' +
+        '<div class="stats">' +
+          stat(eur(totalRevenue), 'Umsatz gesamt') +
+          stat(String(totalTickets), 'Karten verkauft') +
+          stat(String(allOrders.length), 'Bestellungen') +
+          stat(eur(avg), 'Ø Bestellwert') +
+        '</div>' +
+        '<div class="card pad">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px">' +
+            '<h2 style="font-size:1.1rem;margin:0">Veranstaltungen</h2>' +
+            '<button class="btn btn-primary btn-sm" data-action="tab" data-tab="neu">+ Neue Veranstaltung</button>' +
+          '</div>' +
+          evs.map(function (ev) {
+            var sold = soldCount(ev.id), pct = Math.round((sold / ev.capacity) * 100);
+            return '<div style="padding:14px 0;border-bottom:1px solid #eef0f5">' +
+              '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
+                '<div><strong>' + esc(ev.name) + '</strong><div class="muted" style="font-size:.85rem">' +
+                  fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr · ' + eur(ev.price) + ' · ' + esc(ev.venue) + '</div></div>' +
+                '<div style="text-align:right"><strong>' + sold + ' / ' + ev.capacity + '</strong>' +
+                  '<div class="muted" style="font-size:.85rem">' + eur(revenue(ev.id)) + ' Umsatz</div></div>' +
+              '</div>' +
+              '<div class="progress" style="margin-top:10px"><i style="width:' + pct + '%"></i></div>' +
+            '</div>';
+          }).join('') +
+        '</div>';
+    }
+
+    if (tab === 'veranstaltungen') {
+      body = '' +
+        '<div style="display:flex;justify-content:flex-end;margin-bottom:14px">' +
+          '<button class="btn btn-primary" data-action="tab" data-tab="neu">+ Neue Veranstaltung</button></div>' +
+        '<div class="card pad">' +
+          '<table><thead><tr><th>Veranstaltung</th><th>Termin</th><th class="t-right">Preis</th><th class="t-right">Verkauft</th><th></th></tr></thead><tbody>' +
+          evs.map(function (ev) {
+            var sold = soldCount(ev.id);
+            return '<tr><td><strong>' + esc(ev.name) + '</strong><div class="muted" style="font-size:.82rem">' + esc(ev.venue) + '</div></td>' +
+              '<td>' + fmtDate(ev.date) + '<div class="muted" style="font-size:.82rem">' + esc(ev.time) + ' Uhr</div></td>' +
+              '<td class="t-right">' + eur(ev.price) + '</td>' +
+              '<td class="t-right">' + sold + ' / ' + ev.capacity + '</td>' +
+              '<td class="t-right"><a class="btn btn-ghost btn-sm" href="#/event/' + ev.id + '">Im Shop</a></td></tr>';
+          }).join('') +
+          '</tbody></table>' +
+        '</div>';
+    }
+
+    if (tab === 'bestellungen') {
+      var rows = allOrders.slice().reverse().map(function (o) {
+        var ev = getEvent(o.eventId);
+        var used = o.tickets.filter(function (t) { return t.used; }).length;
+        return '<tr>' +
+          '<td><strong>' + esc(o.id) + '</strong><div class="muted" style="font-size:.78rem">' + fmtStamp(o.createdAt) + '</div></td>' +
+          '<td>' + esc(ev ? ev.name : o.eventName) + '</td>' +
+          '<td>' + esc(o.buyer.first + ' ' + o.buyer.last) + '<div class="muted" style="font-size:.78rem">' + esc(o.buyer.email) + '</div></td>' +
+          '<td class="t-right">' + o.count + '</td>' +
+          '<td class="t-right">' + eur(o.total) + '</td>' +
+          '<td><span class="pill pill-green">bezahlt</span></td>' +
+          '<td class="t-right"><span class="pill ' + (used === o.count ? 'pill-blue' : '') + '">' + used + '/' + o.count + ' eingelassen</span></td>' +
+        '</tr>';
+      }).join('');
+      body = '<div class="card pad">' +
+        (allOrders.length
+          ? '<table><thead><tr><th>Bestellung</th><th>Veranstaltung</th><th>Käufer</th><th class="t-right">Karten</th><th class="t-right">Summe</th><th>Status</th><th class="t-right">Einlass</th></tr></thead><tbody>' + rows + '</tbody></table>'
+          : '<p class="muted" style="margin:0">Noch keine Bestellungen. Im Shop eine Testbestellung durchführen, dann erscheint sie hier.</p>') +
+        '</div>';
+    }
+
+    if (tab === 'einlass') {
+      var ev = evs[0];
+      var open = ordersFor(ev.id).reduce(function (acc, o) {
+        o.tickets.forEach(function (t) { acc.push({ order: o, ticket: t }); });
+        return acc;
+      }, []).slice(-8).reverse();
+      body = '' +
+        '<div class="door-grid">' +
+          '<div class="card pad">' +
+            '<h2 style="font-size:1.1rem">Ticket prüfen</h2>' +
+            '<p class="muted" style="font-size:.88rem">QR-Code mit der Kamera scannen oder den Code eintippen. Gültige Tickets werden als eingelöst markiert.</p>' +
+            '<div id="scanBox" style="margin-bottom:14px"></div>' +
+            '<div style="display:flex;gap:10px;margin-bottom:14px">' +
+              '<button class="btn btn-dark btn-sm" data-action="scan-start">' + icon('camera') + ' Kamera-Scanner starten</button>' +
+              '<button class="btn btn-ghost btn-sm" data-action="scan-stop">Stopp</button>' +
+            '</div>' +
+            '<div class="field"><input id="doorCode" class="scan-input" placeholder="TSV-XXXX-XXXX" autocomplete="off"></div>' +
+            '<div style="display:flex;gap:10px">' +
+              '<button class="btn btn-primary" data-action="door-check">Prüfen</button>' +
+              '<button class="btn btn-ghost" data-action="door-clear">Zurücksetzen</button>' +
+            '</div>' +
+            '<div id="doorResult"></div>' +
+          '</div>' +
+          '<div class="card pad">' +
+            '<h2 style="font-size:1.1rem">Zuletzt gekaufte Karten</h2>' +
+            '<p class="muted" style="font-size:.88rem">Zum Testen direkt antippen.</p>' +
+            '<div class="scan-list">' +
+              (open.length ? open.map(function (x) {
+                return '<div><span><strong>' + esc(x.ticket.code) + '</strong><br><span class="muted" style="font-size:.78rem">' +
+                  esc(x.order.buyer.first + ' ' + x.order.buyer.last) + ' · Reihe ' + seatLabel(x.ticket.seatIndex).row + ' Platz ' + seatLabel(x.ticket.seatIndex).seat + '</span></span>' +
+                  (x.ticket.used
+                    ? '<span class="pill pill-blue">eingelöst</span>'
+                    : '<button class="btn btn-ghost btn-sm" data-action="door-quick" data-code="' + esc(x.ticket.code) + '">Prüfen</button>') +
+                '</div>';
+              }).join('') : '<p class="muted" style="margin:0">Noch keine Karten verkauft.</p>') +
+            '</div>' +
+          '</div>' +
+        '</div>';
+    }
+
+    if (tab === 'neu') {
+      body = '<div class="card pad" style="max-width:640px">' +
+        '<h2 style="font-size:1.1rem">Neue Veranstaltung anlegen</h2>' +
+        '<p class="muted" style="font-size:.88rem">Nach dem Speichern ist die Veranstaltung sofort im Shop sichtbar.</p>' +
+        '<form id="eventForm">' +
+          '<div class="field"><label for="evName">Name</label><input id="evName" name="name" required placeholder="z. B. Sportlerball 2027"></div>' +
+          '<div class="field-row">' +
+            '<div class="field"><label for="evDate">Datum</label><input id="evDate" name="date" type="date" required value="2027-03-14"></div>' +
+            '<div class="field"><label for="evTime">Beginn</label><input id="evTime" name="time" type="time" required value="19:30"></div>' +
+          '</div>' +
+          '<div class="field"><label for="evVenue">Ort</label><input id="evVenue" name="venue" required value="Mehrzweckhalle Reiterswiesen"></div>' +
+          '<div class="field-row">' +
+            '<div class="field"><label for="evPrice">Preis pro Karte (€)</label><input id="evPrice" name="price" type="number" min="0" step="0.5" required value="10"></div>' +
+            '<div class="field"><label for="evCap">Anzahl Karten</label><input id="evCap" name="capacity" type="number" min="1" step="1" required value="150"></div>' +
+          '</div>' +
+          '<div class="field"><label for="evDesc">Beschreibung</label><textarea id="evDesc" name="desc" rows="3" placeholder="Was erwartet die Gäste?"></textarea></div>' +
+          '<div style="display:flex;gap:10px"><button class="btn btn-primary" type="submit">Veranstaltung anlegen</button>' +
+          '<button class="btn btn-ghost" type="button" data-action="tab" data-tab="veranstaltungen">Abbrechen</button></div>' +
+        '</form>' +
+      '</div>';
+    }
+
+    return head + body;
+  }
+
+  function stat(val, label) {
+    return '<div class="stat"><b>' + val + '</b><span>' + label + '</span></div>';
+  }
+
+  function viewPin() {
+    return '' +
+      '<div class="card pad pin-box">' +
+        '<h1 style="font-size:1.35rem">Vereinsbereich</h1>' +
+        '<p class="muted" style="font-size:.9rem">Zugang für den Vorstand: Veranstaltungen anlegen, Verkäufe ansehen, Einlass prüfen.</p>' +
+        '<form id="pinForm">' +
+          '<div class="field"><label for="pin">PIN</label><input id="pin" class="pin-input" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off"></div>' +
+          '<button class="btn btn-dark btn-block" type="submit">Anmelden</button>' +
+        '</form>' +
+        '<p class="hint" style="text-align:center">Demo-PIN: <strong>4711</strong></p>' +
+      '</div>';
+  }
+
+  function viewCheck(codeParam) {
+    var code = normalizeCode(decodeURIComponent(codeParam || ''));
+    var hit = findTicket(code);
+    var result, cls, title, sub, actions = '';
+    if (!hit) {
+      cls = 'check-bad'; title = 'Ungültiges Ticket';
+      sub = 'Dieser Code gehört zu keiner verkauften Karte. Bitte an der Abendkasse melden.';
+    } else {
+      var s = seatLabel(hit.ticket.seatIndex);
+      var ev = getEvent(hit.order.eventId);
+      sub = esc(hit.order.buyer.first + ' ' + hit.order.buyer.last) + ' · ' + (ev ? esc(ev.name) : '') +
+        ' · Reihe ' + s.row + ' · Platz ' + s.seat + ' · Bestellung ' + esc(hit.order.id);
+      if (hit.ticket.used) {
+        cls = 'check-warn'; title = 'Bereits eingelöst';
+        sub += ' · eingelöst am ' + fmtStamp(hit.ticket.usedAt);
+      } else {
+        cls = 'check-ok'; title = 'Gültiges Ticket';
+        if (isAdmin()) {
+          actions = '<button class="btn btn-green mt" data-action="redeem" data-code="' + esc(hit.ticket.code) + '">Einlösen</button>';
+        } else {
+          actions = '<p class="hint" style="margin-top:12px">Zum Einlösen im <a href="#/verein">Vereinsbereich</a> anmelden.</p>';
+        }
+      }
+    }
+    return '' +
+      '<div style="max-width:560px;margin:20px auto">' +
+        '<h1 style="text-align:center">Ticket-Prüfung</h1>' +
+        '<p class="muted" style="text-align:center;margin-bottom:20px">Code: <strong>' + esc(code) + '</strong></p>' +
+        '<div class="check-result ' + cls + '">' +
+          '<h3>' + title + '</h3>' +
+          '<p>' + sub + '</p>' +
+          actions +
+        '</div>' +
+        '<div style="text-align:center;margin-top:18px"><a class="btn btn-ghost" href="#/verein/einlass">Zur Einlass-Station</a></div>' +
+      '</div>';
+  }
+
+  function viewHelp() {
+    return '' +
+      '<div style="max-width:720px;margin:0 auto">' +
+        '<h1>So funktioniert der Kartenverkauf</h1>' +
+        '<p class="muted">Vier Bausteine, ein Ablauf – vom Klick des Käufers bis zum Einlass am Abend.</p>' +
+        '<div class="card pad mt">' +
+          '<div class="steps">' +
+            '<div class="step"><div class="num">1</div><div><h3>Der Shop</h3><p>Der Käufer sieht die Veranstaltung, wählt die Anzahl und bezahlt online. Kein Kartenvordrucken, kein Geld einsammeln, keine Liste am Telefon.</p></div></div>' +
+            '<div class="step"><div class="num">2</div><div><h3>Das Ticket</h3><p>Direkt nach dem Kauf bekommt der Käufer seine Karten mit QR-Code – auf dem Handy oder zum Ausdrucken. Jede Karte hat eine eigene Nummer.</p></div></div>' +
+            '<div class="step"><div class="num">3</div><div><h3>Der Vereinsbereich</h3><p>Hier legt der Verein Veranstaltungen selbst an (Name, Termin, Preis, Kartenanzahl) und sieht jederzeit, wie viele Karten weg sind und was eingenommen wurde.</p></div></div>' +
+            '<div class="step"><div class="num">4</div><div><h3>Der Einlass</h3><p>Am Eingang wird der QR-Code gescannt oder der Code eingetippt. Die Karte wird als eingelöst markiert – ein zweites Mal kommt niemand mit derselben Karte rein.</p></div></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="card pad mt">' +
+          '<h2 style="font-size:1.1rem">Was in dieser Demo fehlt</h2>' +
+          '<p class="muted" style="font-size:.92rem;margin-bottom:0">Diese Version läuft ohne Server: Veranstaltungen und Bestellungen werden nur im Browser gespeichert, Zahlungen werden nicht wirklich ausgeführt, und E-Mails werden nicht verschickt. Für den echten Betrieb kommen ein Server mit Datenbank, ein Zahlungsanbieter (z. B. Stripe oder PayPal) und ein E-Mail-Versand dazu – dann bezahlt der Käufer wirklich, das Geld landet auf dem Vereinskonto und die Karten kommen per Mail.</p>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function notFound() {
+    return '<div class="card pad"><h1>Seite nicht gefunden</h1><p class="muted">Die Veranstaltung gibt es nicht (mehr).</p><a class="btn btn-primary" href="#/">Zu den Veranstaltungen</a></div>';
+  }
+
+  // ---------------------------------------------------------------- camera scanner
+  var scanStream = null, scanRAF = null;
+
+  function stopScanner() {
+    if (scanRAF) { cancelAnimationFrame(scanRAF); scanRAF = null; }
+    if (scanStream) {
+      scanStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      scanStream = null;
+    }
+    var box = $('#scanBox');
+    if (box) box.innerHTML = '';
+  }
+
+  function startScanner() {
+    var box = $('#scanBox');
+    if (!box) return;
+    stopScanner();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      box.innerHTML = '<div class="notice notice-warn">Kamera in diesem Browser nicht verfügbar. Code einfach eintippen – funktioniert genauso.</div>';
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      .then(function (stream) {
+        scanStream = stream;
+        box.innerHTML = '<video id="scanVideo" playsinline muted style="width:100%;max-height:300px;border-radius:12px;background:#000"></video>' +
+          '<p class="hint">QR-Code in die Kamera halten – wird automatisch erkannt.</p>';
+        var v = $('#scanVideo');
+        v.srcObject = stream;
+        v.play();
+        var canvas = document.createElement('canvas');
+        var ctx = canvas.getContext('2d', { willReadFrequently: true });
+        function tick() {
+          if (!scanStream) return;
+          if (v.readyState === v.HAVE_ENOUGH_DATA && v.videoWidth) {
+            canvas.width = v.videoWidth;
+            canvas.height = v.videoHeight;
+            ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+            var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            var res = window.jsQR ? window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' }) : null;
+            if (res && res.data) {
+              var m = String(res.data).match(/(TSV-[A-Z0-9]{4}-[A-Z0-9]{4})/i);
+              var code = m ? m[1].toUpperCase() : normalizeCode(res.data);
+              stopScanner();
+              var input = $('#doorCode');
+              if (input) input.value = code;
+              doDoorCheck();
+              return;
+            }
+          }
+          scanRAF = requestAnimationFrame(tick);
+        }
+        tick();
+      })
+      .catch(function () {
+        box.innerHTML = '<div class="notice notice-warn">Kamera nicht freigegeben. Code unten eintippen – funktioniert genauso.</div>';
+      });
+  }
+
+  // ---------------------------------------------------------------- render
+  var qty = 1;
+
+  function render() {
+    stopScanner();
+    var hash = location.hash.replace(/^#/, '') || '/';
+    var parts = hash.split('/').filter(Boolean);
+    var app = $('#app');
+    var view = parts[0] || '';
+
+    // nav highlight
+    $('#navAdmin').className = 'nav-ghost' + (view === 'verein' ? ' active' : '');
+
+    if (!view) app.innerHTML = viewHome();
+    else if (view === 'event') app.innerHTML = viewEvent(parts[1]);
+    else if (view === 'kasse') { app.innerHTML = viewCheckout(parts[1], parts[2]); }
+    else if (view === 'bestellung') app.innerHTML = viewOrder(parts[1]);
+    else if (view === 'verein') app.innerHTML = viewAdmin(parts[1]);
+    else if (view === 'pruefen') app.innerHTML = viewCheck(parts[1]);
+    else if (view === 'hilfe') app.innerHTML = viewHelp();
+    else app.innerHTML = notFound();
+
+    window.scrollTo(0, 0);
+    qty = 1;
+    var el = $('#doorCode');
+    if (el) el.focus();
+  }
+
+  function rerender() { render(); }
+
+
+  // ---------------------------------------------------------------- events
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    var a = btn.getAttribute('data-action');
+
+    if (a === 'qty-plus' || a === 'qty-minus') {
+      var evq = getEvent(location.hash.split('/')[2]);
+      var limit = Math.min(8, evq ? freeSeats(evq).length : 8);
+      qty = a === 'qty-plus' ? Math.min(limit, qty + 1) : Math.max(1, qty - 1);
+      $('#qty').textContent = qty;
+      $('#total').textContent = eur((evq ? evq.price : 0) * qty);
+      return;
+    }
+
+    if (a === 'scan-start') { startScanner(); return; }
+    if (a === 'scan-stop') { stopScanner(); return; }
+
+    if (a === 'to-checkout') {
+      var id = btn.getAttribute('data-event');
+      location.hash = '#/kasse/' + id + '/' + qty;
+      return;
+    }
+
+    if (a === 'tab') {
+      e.preventDefault();
+      var tab = btn.getAttribute('data-tab');
+      location.hash = '#/verein/' + tab;
+      return;
+    }
+
+    if (a === 'logout') {
+      setAdmin(false);
+      location.hash = '#/verein';
+      rerender();
+      return;
+    }
+
+    if (a === 'print') { window.print(); return; }
+
+    if (a === 'door-quick') {
+      var input = $('#doorCode');
+      if (input) input.value = btn.getAttribute('data-code');
+      doDoorCheck();
+      return;
+    }
+    if (a === 'door-check') { doDoorCheck(); return; }
+    if (a === 'door-clear') {
+      var i2 = $('#doorCode'); if (i2) { i2.value = ''; i2.focus(); }
+      var r = $('#doorResult'); if (r) r.innerHTML = '';
+      return;
+    }
+
+    if (a === 'redeem') {
+      var code = btn.getAttribute('data-code');
+      var hit = findTicket(code);
+      if (hit && !hit.ticket.used) {
+        var list = orders();
+        list.forEach(function (o) {
+          o.tickets.forEach(function (t) {
+            if (t.code === code) { t.used = true; t.usedAt = new Date().toISOString(); }
+          });
+        });
+        save(K.orders, list);
+      }
+      render();
+      return;
+    }
+  });
+
+  // checkout submit
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+
+    if (form.id === 'pinForm') {
+      e.preventDefault();
+      var pin = ($('#pin').value || '').trim();
+      if (pin === ADMIN_PIN) { setAdmin(true); location.hash = '#/verein'; rerender(); }
+      else {
+        $('#pin').value = '';
+        $('#pin').style.borderColor = '#c02626';
+        $('#pin').placeholder = 'falsche PIN';
+      }
+      return;
+    }
+
+    if (form.id === 'checkoutForm') {
+      e.preventDefault();
+      var btn = form.querySelector('button[type=submit]');
+      var evId = btn.getAttribute('data-event');
+      var count = parseInt(btn.getAttribute('data-count'), 10);
+      var ev = getEvent(evId);
+      var first = ($('#fn').value || '').trim();
+      var last = ($('#ln').value || '').trim();
+      var email = ($('#em').value || '').trim();
+      var phone = ($('#ph').value || '').trim();
+      var payEl = form.querySelector('input[name=pay]:checked');
+      var ok = true;
+      [['#fn', first], ['#ln', last], ['#em', email]].forEach(function (pair) {
+        var f = $(pair[0]);
+        var bad = !pair[1] || (pair[0] === '#em' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(pair[1]));
+        f.style.borderColor = bad ? '#c02626' : '';
+        if (bad) ok = false;
+      });
+      if (!ok) return;
+      var order = createOrder(ev, count, { first: first, last: last, email: email, phone: phone }, payEl ? payEl.value : 'Karte');
+      location.hash = '#/bestellung/' + order.id;
+      return;
+    }
+
+    if (form.id === 'eventForm') {
+      e.preventDefault();
+      var name = ($('#evName').value || '').trim();
+      var date = $('#evDate').value;
+      var time = $('#evTime').value;
+      var venue = ($('#evVenue').value || '').trim();
+      var price = parseFloat($('#evPrice').value);
+      var capacity = parseInt($('#evCap').value, 10);
+      var desc = ($('#evDesc').value || '').trim();
+      if (!name || !date || !time || !venue || !(price >= 0) || !(capacity > 0)) return;
+      var list = events();
+      var id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + date.slice(0, 4);
+      var n = 2;
+      while (getEvent(id)) { id = id.replace(/-\d+$/, '') + '-' + (n++); }
+      list.push({
+        id: id, name: name, date: date, time: time, venue: venue,
+        price: price, capacity: capacity,
+        desc: desc || 'Karten für ' + name + '.',
+        tag: 'Freie Platzwahl'
+      });
+      save(K.events, list);
+      location.hash = '#/verein/veranstaltungen';
+      return;
+    }
+  });
+
+  // payment option highlight
+  document.addEventListener('change', function (e) {
+    if (e.target.name === 'pay') {
+      var opts = document.querySelectorAll('.pay-option');
+      for (var i = 0; i < opts.length; i++) {
+        opts[i].classList.toggle('selected', opts[i].querySelector('input').checked);
+      }
+    }
+  });
+
+  // door check
+  function doDoorCheck() {
+    var input = $('#doorCode');
+    var out = $('#doorResult');
+    if (!input || !out) return;
+    var code = normalizeCode(input.value);
+    if (!code) { out.innerHTML = ''; return; }
+    var hit = findTicket(code);
+    if (!hit) {
+      out.innerHTML = '<div class="check-result check-bad"><h3>Ungültig</h3><p>Dieser Code gehört zu keiner verkauften Karte.</p></div>';
+      return;
+    }
+    var s = seatLabel(hit.ticket.seatIndex);
+    var ev = getEvent(hit.order.eventId);
+    var who = esc(hit.order.buyer.first + ' ' + hit.order.buyer.last) + ' · ' + (ev ? esc(ev.name) : '') +
+      '<br>Reihe ' + s.row + ' · Platz ' + s.seat + ' · Bestellung ' + esc(hit.order.id);
+    if (hit.ticket.used) {
+      out.innerHTML = '<div class="check-result check-warn"><h3>Bereits eingelöst</h3><p>' + who +
+        '<br><strong>Eingelöst am ' + fmtStamp(hit.ticket.usedAt) + '</strong></p></div>';
+    } else {
+      out.innerHTML = '<div class="check-result check-ok"><h3>Gültiges Ticket ✓</h3><p>' + who + '</p>' +
+        '<button class="btn btn-green mt-s" data-action="redeem" data-code="' + esc(hit.ticket.code) + '">Jetzt einlösen</button></div>';
+    }
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target && e.target.id === 'doorCode') {
+      e.preventDefault();
+      doDoorCheck();
+    }
+  });
+
+  window.addEventListener('hashchange', render);
+  render();
+})();

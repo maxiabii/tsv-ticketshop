@@ -100,7 +100,48 @@
     events().forEach(function (e) { if (e.id === id) found = e; });
     return found;
   }
-  function orders() { return load(K.orders, []); }
+  // Beim allerersten Aufruf ein paar Beispiel-Bestellungen anlegen, damit der
+  // Vereinsbereich nicht leer startet. Namen und E-Mail sind neutral (Demo).
+  var SEED_BUYERS = [
+    { first: 'Familie', last: 'Huber', email: 'demo@example.de', pay: 'Karte', n: 4, used: 0 },
+    { first: 'Andrea', last: 'Schmidt', email: 'demo@example.de', pay: 'PayPal', n: 2, used: 0 },
+    { first: 'Thomas', last: 'Bauer', email: 'demo@example.de', pay: 'Karte', n: 3, used: 2 }
+  ];
+  function ensureSeedOrders() {
+    if (localStorage.getItem(K.orders) !== null) return;
+    var ev = getEvent('faschingssitzung-2027');
+    if (!ev) { save(K.orders, []); return; }
+    var list = [], next = 0, taken = {};
+    function seedCode() {
+      var c;
+      do { c = 'TSV-' + rand(4) + '-' + rand(4); } while (taken[c]);
+      taken[c] = true;
+      return c;
+    }
+    SEED_BUYERS.forEach(function (b, bi) {
+      var tickets = [];
+      for (var k = 0; k < b.n; k++) {
+        var si = next++;
+        var ty = evTypes(ev)[0];
+        tickets.push({
+          code: seedCode(), seatIndex: si, used: k < b.used,
+          usedAt: k < b.used ? new Date(Date.now() - 3600000 * (bi + 1)).toISOString() : null,
+          type: ty.name, price: seatPrice(ev, ty, si), zone: zoneOf(ev, si).name
+        });
+      }
+      list.push({
+        id: 'TSV-2027-' + String(bi + 1).padStart(4, '0'),
+        eventId: ev.id, eventName: ev.name,
+        createdAt: new Date(Date.now() - 86400000 * (3 - bi)).toISOString(),
+        buyer: { first: b.first, last: b.last, email: b.email, phone: '' },
+        count: tickets.length, unit: evTypes(ev)[0].price,
+        total: tickets.reduce(function (n, t) { return n + t.price; }, 0),
+        pay: b.pay, tickets: tickets
+      });
+    });
+    save(K.orders, list);
+  }
+  function orders() { ensureSeedOrders(); return load(K.orders, []); }
   function ordersFor(eventId) {
     return orders().filter(function (o) { return o.eventId === eventId; });
   }
@@ -342,6 +383,11 @@
       '<div class="page-head mt"><h2>Kommende Veranstaltungen</h2>' +
         '<p class="muted" style="margin:0">Karten sind übertragbar – einfach den QR-Code weitergeben.</p></div>' +
       '<div class="event-grid">' + cards + '</div>' +
+      '<section class="trust-band">' +
+        '<div><b>1</b><strong>Platz aussuchen</strong><span>Im Saalplan siehst du genau, was frei ist.</span></div>' +
+        '<div><b>2</b><strong>Online bezahlen</strong><span>Karte, PayPal oder Überweisung – wie im Onlineshop.</span></div>' +
+        '<div><b>3</b><strong>QR-Code am Eingang</strong><span>Ticket aufs Handy oder ausdrucken, fertig.</span></div>' +
+      '</section>' +
       '<div class="card pad mt">' +
         '<h3>Für den Verein</h3>' +
         '<p class="muted" style="margin-bottom:14px">Der Vereinsbereich ist der Arbeitsplatz hinter dem Shop: Veranstaltung anlegen, Verkäufe verfolgen, Karten am Einlass prüfen.</p>' +
@@ -554,7 +600,7 @@
           '<h2 style="font-size:1.1rem">Deine Daten</h2>' +
           '<p class="muted" style="font-size:.85rem">Die Karten kommen an diese E-Mail-Adresse.</p>' +
           '<div class="field-row">' +
-            '<div class="field"><label for="fn">Vorname</label><input id="fn" name="first" required autocomplete="given-name" placeholder="Maxi"></div>' +
+            '<div class="field"><label for="fn">Vorname</label><input id="fn" name="first" required autocomplete="given-name" placeholder="Anna"></div>' +
             '<div class="field"><label for="ln">Nachname</label><input id="ln" name="last" required autocomplete="family-name" placeholder="Mustermann"></div>' +
           '</div>' +
           '<div class="field"><label for="em">E-Mail</label><input id="em" name="email" type="email" required autocomplete="email" placeholder="name@beispiel.de"></div>' +

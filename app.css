@@ -318,7 +318,7 @@ thead th:first-child,tbody td:first-child{padding-left:4px}
   position:relative; background:#fff; border:1px solid var(--line); border-radius:22px;
   padding:26px; box-shadow:var(--shadow-md);
 }
-.next-card-top{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; padding-right:52px; flex-wrap:wrap}
+.next-card-top{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; flex-wrap:wrap}
 .next-card-top .label{font-size:.7rem; letter-spacing:.13em; text-transform:uppercase; color:var(--muted); font-weight:600}
 .next-card h3{font-size:1.3rem; letter-spacing:-.025em; margin-bottom:6px}
 .next-card .meta{font-size:.88rem; color:var(--muted); display:flex; gap:8px; align-items:center; flex-wrap:wrap}
@@ -894,3 +894,13 @@ thead th:first-child,tbody td:first-child{padding-left:4px}
 }
 .ev-hero-bar{flex-wrap:wrap}
 .ev-hero-bar .progress{min-width:140px}
+
+/* schmale Breiten: Formular-Aktionen und breite Tabellen duerfen nicht aus dem Seitenrand laufen */
+.form-actions{flex-wrap:wrap}
+.admin-card{overflow-x:auto}
+@media (max-width:620px){
+  .admin-card table{min-width:520px}
+}
+.event-layout > *{min-width:0}
+.seat-card{min-width:0; overflow:hidden}
+.seatrows{max-width:100%}

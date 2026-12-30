@@ -489,7 +489,6 @@
     if (next) {
       var nEv = next.ev, nSold = soldCount(nEv.id);
       nextCard = '<div class="next-card">' +
-        '<img class="crest-float" src="crest.png" alt="">' +
         '<div class="next-card-top">' +
           '<span class="label">' + (next.st.state === 'open' ? 'Nächste Veranstaltung' : 'Vorverkauf startet') + '</span>' +
           statePill(next.st) +

@@ -49,6 +49,67 @@
     return s;
   }
 
+  // ---------------------------------------------------------------- Vorverkaufszeitraum
+  // Ein Event hat optional einen Zeitraum, in dem Karten verkauft werden:
+  //   salesFrom / salesTo  =  'YYYY-MM-DDTHH:MM' (lokale Zeit, aus <input type="datetime-local">)
+  // Nach salesTo verschwindet die Veranstaltung aus dem Shop. Gekaufte Karten bleiben gültig.
+  function tsOf(s) {
+    if (!s) return null;
+    var t = new Date(s).getTime();
+    return isNaN(t) ? null : t;
+  }
+  function evStartTs(ev) {
+    if (!ev || !ev.date) return null;
+    var d = parseDate(ev.date);
+    var hm = String(ev.time || '00:00').split(':');
+    d.setHours(parseInt(hm[0], 10) || 0, parseInt(hm[1], 10) || 0, 0, 0);
+    return d.getTime();
+  }
+  function salesState(ev) {
+    var from = tsOf(ev && ev.salesFrom), to = tsOf(ev && ev.salesTo);
+    var now = Date.now();
+    if (to != null && now > to) return { state: 'ended', from: from, to: to };
+    if (from != null && now < from) return { state: 'soon', from: from, to: to };
+    var start = evStartTs(ev);
+    if (to == null && start != null && now > start + 6 * 3600 * 1000) return { state: 'ended', from: from, to: to };
+    return { state: 'open', from: from, to: to };
+  }
+  function fmtDay2(ts) {
+    var d = new Date(ts);
+    return d.getDate() + '. ' + MO[d.getMonth()] + ' ' + d.getFullYear();
+  }
+  function fmtDayTime(ts) {
+    var d = new Date(ts);
+    return fmtDay2(ts) + ', ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ' Uhr';
+  }
+  function toInputVal(s) {
+    var t = tsOf(s);
+    if (t == null) return '';
+    var d = new Date(t);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') +
+      'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  function statePill(st) {
+    if (st.state === 'open') return '<span class="pill pill-green pill-dot">Vorverkauf läuft</span>';
+    if (st.state === 'soon') return '<span class="pill pill-amber pill-dot">Startet ' + fmtDay2(st.from) + '</span>';
+    return '<span class="pill pill-gray pill-dot">Beendet</span>';
+  }
+  function salesLine(st) {
+    if (st.state === 'open' && st.to) return 'Vorverkauf bis ' + fmtDayTime(st.to);
+    if (st.state === 'open') return 'Vorverkauf läuft';
+    if (st.state === 'soon') return 'Vorverkauf ab ' + fmtDayTime(st.from);
+    return 'Vorverkauf beendet' + (st.to ? ' am ' + fmtDay2(st.to) : '');
+  }
+  function salesHint(st) {
+    if (st.state === 'open' && st.to) {
+      var days = Math.ceil((st.to - Date.now()) / 86400000);
+      return 'Noch ' + (days <= 1 ? 'weniger als ein Tag' : days + ' Tage') + ' – danach ist der Online-Verkauf zu.';
+    }
+    if (st.state === 'open') return 'Ohne Enddatum läuft der Verkauf bis zum Veranstaltungsbeginn.';
+    if (st.state === 'soon') return 'Der Shop zeigt die Veranstaltung schon an, Karten gibt es ab dem Startdatum.';
+    return 'Die Veranstaltung ist aus dem Shop verschwunden. Gekaufte Karten bleiben gültig.';
+  }
+
   // Zwei getrennte Seiten: index.html = Shop für Käufer, verein.html = Vereinsbereich
   var MODE = (typeof window !== 'undefined' && window.TSV_MODE === 'club') ? 'club' : 'shop';
   function shopPath() { return location.pathname.replace(/verein\.html$/, 'index.html'); }
@@ -65,7 +126,9 @@
       price: 12,
       capacity: 216,
       desc: 'Der Klassiker zum Start in die fünfte Jahreszeit: Büttenreden, Tanzgarden und die Prunksitzung des TSV. Einlass ab 18:30 Uhr, Saal bestuhlt mit nummerierten Plätzen.',
-      tag: 'Sitzung mit Platznummer'
+      tag: 'Sitzung mit Platznummer',
+      salesFrom: '2026-12-01T09:00',
+      salesTo: '2027-01-29T18:00'
     },
     {
       id: 'kinderfasching-2027',
@@ -76,7 +139,22 @@
       price: 5,
       capacity: 120,
       desc: 'Faschingsdienstag für die ganze Familie: Spiele, Musik und Kostümprämierung. Freie Platzwahl, Kinder unter 6 Jahren haben freien Eintritt.',
-      tag: 'Freie Platzwahl'
+      tag: 'Freie Platzwahl',
+      salesFrom: '2027-01-12T09:00',
+      salesTo: '2027-02-09T12:00'
+    },
+    {
+      id: 'sportlerball-2026',
+      name: 'Sportlerball 2026',
+      date: '2026-11-21',
+      time: '19:00',
+      venue: 'Mehrzweckhalle Reiterswiesen',
+      price: 15,
+      capacity: 96,
+      desc: 'Ballnacht mit Ehrungen der Vereinsmeister. Der Vorverkauf ist abgelaufen – die Veranstaltung bleibt als Beispiel im Archiv, gekaufte Karten behalten ihre Gültigkeit.',
+      tag: 'Sitzung mit Platznummer',
+      salesFrom: '2026-10-01T09:00',
+      salesTo: '2026-11-20T18:00'
     }
   ];
 
@@ -139,6 +217,24 @@
         pay: b.pay, tickets: tickets
       });
     });
+    var evA = getEvent('sportlerball-2026');
+    if (evA) {
+      var tk = [], tyA = evTypes(evA)[0];
+      for (var q = 0; q < 2; q++) {
+        tk.push({
+          code: seedCode(), seatIndex: q, used: false, usedAt: null,
+          type: tyA.name, price: seatPrice(evA, tyA, q), zone: zoneOf(evA, q).name
+        });
+      }
+      list.push({
+        id: 'TSV-2026-0001', eventId: evA.id, eventName: evA.name,
+        createdAt: new Date(Date.now() - 86400000 * 40).toISOString(),
+        buyer: { first: 'Martin', last: 'Keller', email: 'demo@example.de', phone: '' },
+        count: tk.length, unit: tyA.price,
+        total: tk.reduce(function (n, t) { return n + t.price; }, 0),
+        pay: 'Karte', tickets: tk
+      });
+    }
     save(K.orders, list);
   }
   function orders() { ensureSeedOrders(); return load(K.orders, []); }
@@ -342,55 +438,125 @@
   function setAdmin(v) { try { v ? sessionStorage.setItem('tsv_demo_admin', '1') : sessionStorage.removeItem('tsv_demo_admin'); } catch (e) {} }
 
   // ---------------------------------------------------------------- views
+  function eventCard(row) {
+    var ev = row.ev, st = row.st;
+    var sold = soldCount(ev.id), free = Math.max(0, ev.capacity - sold);
+    var pct = Math.min(100, Math.round((sold / ev.capacity) * 100));
+    var s = fmtShort(ev.date), types = evTypes(ev);
+    var cta;
+    if (st.state === 'soon') {
+      cta = '<a class="btn btn-ghost" href="#/event/' + ev.id + '">Ab ' + fmtDay2(st.from) + '</a>';
+    } else if (free <= 0) {
+      cta = '<span class="pill pill-red">Ausverkauft</span>';
+    } else {
+      cta = '<a class="btn btn-primary" href="#/event/' + ev.id + '">Karten kaufen</a>';
+    }
+    return '' +
+      '<article class="event-card">' +
+        '<div class="event-top">' +
+          '<div class="date-badge"><span class="d">' + s.d + '</span><span class="m">' + esc(s.m) + '</span></div>' +
+          '<div>' +
+            '<h3><a href="#/event/' + ev.id + '" style="color:inherit">' + esc(ev.name) + '</a></h3>' +
+            '<div class="sub">' + esc(ev.time) + ' Uhr · ' + esc(ev.venue) + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="event-body">' +
+          '<p class="desc">' + esc(String(ev.desc || '').slice(0, 150)) + (String(ev.desc || '').length > 150 ? '…' : '') + '</p>' +
+          '<div class="meta">' +
+            '<span>' + icon('ticket') + ' ' + esc(types.length > 1 ? types.length + ' Ticketarten' : (ev.tag || 'Freie Platzwahl')) + '</span>' +
+            '<span>' + icon('users') + ' ' + free + ' von ' + ev.capacity + ' frei</span>' +
+          '</div>' +
+          '<div class="event-state">' + statePill(st) + '</div>' +
+          '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
+          '<div class="event-foot">' +
+            '<div class="price">' + eur(types[0].price) + ' <small>/ Karte</small></div>' +
+            cta +
+          '</div>' +
+        '</div>' +
+      '</article>';
+  }
+
   function viewHome() {
-    var evs = events().slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
-    var cards = evs.map(function (ev) {
-      var s = fmtShort(ev.date), sold = soldCount(ev.id), free = ev.capacity - sold;
-      var pct = Math.round((sold / ev.capacity) * 100);
-      return '' +
-        '<article class="event-card">' +
-          '<div class="event-top">' +
-            '<div class="date-badge"><span class="d">' + s.d + '</span><span class="m">' + esc(s.m) + '</span></div>' +
-            '<div><h3>' + esc(ev.name) + '</h3><div class="sub">' + esc(ev.time) + ' Uhr · ' + esc(ev.venue) + '</div></div>' +
-          '</div>' +
-          '<div class="event-body">' +
-            '<p class="desc">' + esc(ev.desc).slice(0, 165) + (ev.desc.length > 165 ? '…' : '') + '</p>' +
-            '<div class="meta"><span>' + icon('ticket') + ' ' + esc(ev.tag || 'Freie Platzwahl') + '</span><span>' + icon('users') + ' ' + free + ' von ' + ev.capacity + ' frei</span></div>' +
-            '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
-            '<div class="event-foot">' +
-              '<div class="price">' + eur(ev.price) + ' <small>/ Karte</small></div>' +
-              (free > 0
-                ? '<a class="btn btn-primary" href="#/event/' + ev.id + '">Karten kaufen</a>'
-                : '<span class="pill pill-red">Ausverkauft</span>') +
-            '</div>' +
-          '</div>' +
-        '</article>';
-    }).join('');
+    var all = events().slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    var rows = all.map(function (ev) { return { ev: ev, st: salesState(ev) }; });
+    var open = rows.filter(function (r) { return r.st.state === 'open'; });
+    var soon = rows.filter(function (r) { return r.st.state === 'soon'; });
+    var listed = open.concat(soon);
+    var next = open[0] || soon[0] || null;
+    var totalSeats = open.reduce(function (n, r) { return n + Math.max(0, r.ev.capacity - soldCount(r.ev.id)); }, 0);
+
+    var nextCard = '';
+    if (next) {
+      var nEv = next.ev, nSold = soldCount(nEv.id);
+      nextCard = '<div class="next-card">' +
+        '<img class="crest-float" src="crest.png" alt="">' +
+        '<div class="next-card-top">' +
+          '<span class="label">' + (next.st.state === 'open' ? 'Nächste Veranstaltung' : 'Vorverkauf startet') + '</span>' +
+          statePill(next.st) +
+        '</div>' +
+        '<h3>' + esc(nEv.name) + '</h3>' +
+        '<div class="meta">' + icon('calendar') + ' ' + fmtDate(nEv.date) + ' · ' + esc(nEv.time) + ' Uhr</div>' +
+        '<div class="meta" style="margin-top:8px">' + icon('pin') + ' ' + esc(nEv.venue) + '</div>' +
+        '<div class="next-card-price">' +
+          '<div><b>' + eur(evTypes(nEv)[0].price) + '</b><small>pro Karte</small></div>' +
+          '<div class="seats-left">' + (nEv.capacity - nSold) + ' von ' + nEv.capacity + ' frei<br>' + salesLine(next.st) + '</div>' +
+        '</div>' +
+        '<a class="btn ' + (next.st.state === 'open' ? 'btn-primary' : 'btn-ghost') + ' btn-block" style="margin-top:18px" href="#/event/' + nEv.id + '">' +
+          (next.st.state === 'open' ? 'Karten kaufen' : 'Details ansehen') + '</a>' +
+      '</div>';
+    } else {
+      nextCard = '<div class="next-card">' +
+        '<div class="next-card-top"><span class="label">Vorverkauf</span></div>' +
+        '<h3>Zurzeit geschlossen</h3>' +
+        '<p class="muted" style="margin:0;font-size:.9rem">Der nächste Vorverkauf startet in Kürze. Schau später noch einmal vorbei.</p>' +
+      '</div>';
+    }
+
+    var grid = listed.length
+      ? '<div class="event-grid">' + listed.map(eventCard).join('') + '</div>'
+      : '<div class="card pad" style="text-align:center">' +
+          '<h3 style="margin-bottom:6px">Kein Vorverkauf geöffnet</h3>' +
+          '<p class="muted" style="margin:0">Sobald der Verein die nächste Veranstaltung freigibt, erscheint sie hier.</p>' +
+        '</div>';
 
     return '' +
       '<section class="hero">' +
-        '<img class="hero-crest" src="crest.png" alt="Wappen des TSV Reiterswiesen">' +
         '<div class="hero-text">' +
-          '<h1>Karten online kaufen – ohne Anstehen an der Abendkasse.</h1>' +
-          '<p>Veranstaltungen des TSV Reiterswiesen: Platz im Saalplan aussuchen, online bezahlen, Ticket mit QR-Code aufs Handy. Am Eingang wird der Code gescannt, fertig.</p>' +
-          '<div class="hero-badges">' +
-            '<div class="hero-badge">✓ Bezahlung in 1 Minute</div>' +
-            '<div class="hero-badge">✓ Ticket sofort auf dem Handy</div>' +
-            '<div class="hero-badge">✓ Kein Kartenchaos am Eingang</div>' +
+          '<span class="kicker">Kartenvorverkauf · TSV Reiterswiesen</span>' +
+          '<h1>Karten für unsere Veranstaltungen. Direkt aufs Handy.</h1>' +
+          '<p class="lead">Platz im Saalplan aussuchen, online bezahlen, QR-Code am Eingang zeigen. Kein Anstehen an der Abendkasse, keine Zettelwirtschaft.</p>' +
+          '<div class="hero-actions">' +
+            '<button class="btn btn-primary btn-lg" type="button" data-action="scroll-events">Karten kaufen</button>' +
+            '<a class="btn btn-ghost btn-lg" href="#/hilfe">So funktioniert\'s</a>' +
+          '</div>' +
+          '<div class="hero-points">' +
+            '<span>' + icon('lock') + ' Bezahlung in einer Minute</span>' +
+            '<span>' + icon('ticket') + ' Ticket sofort verfügbar</span>' +
+            '<span>' + icon('users') + ' Übertragbar – einfach weitergeben</span>' +
           '</div>' +
         '</div>' +
+        '<div class="hero-visual">' + nextCard + '</div>' +
       '</section>' +
-      '<div class="page-head mt"><h2>Kommende Veranstaltungen</h2>' +
-        '<p class="muted" style="margin:0">Karten sind übertragbar – einfach den QR-Code weitergeben.</p></div>' +
-      '<div class="event-grid">' + cards + '</div>' +
+      '<div id="veranstaltungen" class="sec-head">' +
+        '<div>' +
+          '<h2>Kommende Veranstaltungen</h2>' +
+          '<p>' + (open.length
+            ? open.length + (open.length === 1 ? ' Veranstaltung im Vorverkauf' : ' Veranstaltungen im Vorverkauf') + (totalSeats ? ' · ' + totalSeats + ' Karten verfügbar' : '')
+            : 'Zurzeit kein laufender Vorverkauf') + '</p>' +
+        '</div>' +
+        '<a class="btn btn-ghost btn-sm" href="#/hilfe">So funktioniert\'s</a>' +
+      '</div>' +
+      grid +
       '<section class="trust-band">' +
-        '<div><b>1</b><strong>Platz aussuchen</strong><span>Im Saalplan siehst du genau, was frei ist.</span></div>' +
-        '<div><b>2</b><strong>Online bezahlen</strong><span>Karte, PayPal oder Überweisung – wie im Onlineshop.</span></div>' +
-        '<div><b>3</b><strong>QR-Code am Eingang</strong><span>Ticket aufs Handy oder ausdrucken, fertig.</span></div>' +
+        '<div><b>1</b><strong>Platz aussuchen</strong><span>Im Saalplan ist zu sehen, was noch frei ist – Tisch für Tisch, Reihe für Reihe.</span></div>' +
+        '<div><b>2</b><strong>Online bezahlen</strong><span>Karte, PayPal oder Überweisung – wie in jedem Onlineshop.</span></div>' +
+        '<div><b>3</b><strong>QR-Code am Eingang</strong><span>Ticket aufs Handy oder ausdrucken. Am Einlass wird gescannt, fertig.</span></div>' +
       '</section>' +
-      '<div class="card pad mt">' +
-        '<h3>Für den Verein</h3>' +
-        '<p class="muted" style="margin-bottom:14px">Der Vereinsbereich ist der Arbeitsplatz hinter dem Shop: Veranstaltung anlegen, Verkäufe verfolgen, Karten am Einlass prüfen.</p>' +
+      '<div class="club-cta mt">' +
+        '<div>' +
+          '<h3>Für den Verein</h3>' +
+          '<p>Der Vereinsbereich ist der Arbeitsplatz hinter dem Shop: Veranstaltung anlegen, Vorverkaufszeitraum setzen, Verkäufe verfolgen, Karten am Einlass prüfen.</p>' +
+        '</div>' +
         '<a class="btn btn-dark" href="verein.html">Zum Vereinsbereich</a>' +
       '</div>';
   }
@@ -483,9 +649,14 @@
   function viewEvent(id) {
     var ev = getEvent(id);
     if (!ev) return notFound();
-    var free = freeSeats(ev).length, sold = soldCount(ev.id), pct = Math.round((sold / ev.capacity) * 100);
+    var st = salesState(ev);
+    var free = freeSeats(ev).length, sold = soldCount(ev.id);
+    var pct = Math.min(100, Math.round((sold / ev.capacity) * 100));
     var numbered = /Platznummer/.test(ev.tag || '');
     var types = evTypes(ev);
+    var buyable = st.state === 'open' && free > 0;
+
+    var crumb = '<div class="crumb"><a href="#/">Alle Veranstaltungen</a><span>›</span><span>' + esc(ev.name) + '</span></div>';
 
     var head = '' +
       '<section class="ev-hero">' +
@@ -507,14 +678,40 @@
         '</div>' +
         '<div class="ev-hero-bar">' +
           '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
-          '<span>' + sold + ' von ' + ev.capacity + ' verkauft · noch ' + free + ' frei</span>' +
+          '<span>' + sold + ' von ' + ev.capacity + ' verkauft</span>' +
+          statePill(st) +
         '</div>' +
       '</section>';
 
+    if (st.state === 'ended') {
+      return crumb + head +
+        '<div class="card pad mt">' +
+          '<h3 style="margin-bottom:6px">Der Vorverkauf ist beendet</h3>' +
+          '<p class="muted" style="margin:0 0 14px">Diese Veranstaltung ist nicht mehr im Shop – der Verkaufszeitraum ist abgelaufen. ' +
+            'Alle bereits gekauften Karten behalten ihre Gültigkeit und werden am Einlass weiterhin erkannt.</p>' +
+          '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
+            '<a class="btn btn-ghost" href="#/">Weitere Veranstaltungen</a>' +
+            (MODE === 'club' ? '<a class="btn btn-ghost" href="#/verein/einlass">Zum Einlass</a>' : '') +
+          '</div>' +
+        '</div>';
+    }
+
+    if (st.state === 'soon') {
+      return crumb + head +
+        '<div class="card pad mt">' +
+          '<h3 style="margin-bottom:6px">Der Vorverkauf startet am ' + fmtDayTime(st.from) + '</h3>' +
+          '<p class="muted" style="margin:0 0 14px">Der Termin steht schon fest, Karten gibt es ab dann hier. ' +
+            (st.to ? 'Der Verkauf endet am ' + fmtDayTime(st.to) + '.' : '') + '</p>' +
+          '<a class="btn btn-ghost" href="#/">Weitere Veranstaltungen</a>' +
+        '</div>';
+    }
+
     if (free <= 0) {
-      return '<p class="muted" style="margin-bottom:14px"><a href="#/">← Alle Veranstaltungen</a></p>' + head +
-        '<div class="card pad" style="margin-top:20px"><h3 style="margin:0">Ausverkauft</h3>' +
-        '<p class="muted" style="margin:6px 0 0">Für diese Veranstaltung sind keine Karten mehr verfügbar.</p></div>';
+      return crumb + head +
+        '<div class="card pad mt"><h3 style="margin-bottom:6px">Ausverkauft</h3>' +
+        '<p class="muted" style="margin:0 0 14px">Für diese Veranstaltung sind keine Karten mehr verfügbar. ' +
+          'Restkarten gibt es gegebenenfalls an der Abendkasse.</p>' +
+        '<a class="btn btn-ghost" href="#/">Weitere Veranstaltungen</a></div>';
     }
 
     var aside = '';
@@ -527,11 +724,12 @@
         '<div class="total"><span>Ausgewählt</span><strong id="total">0,00 €</strong></div>' +
         '<p class="hint" id="selInfo">Noch kein Platz gewählt.</p>' +
         '<button class="btn btn-primary btn-block mt-s" id="toCheckout" data-action="to-checkout" data-event="' + ev.id + '" disabled>Weiter zur Kasse</button>' +
+        '<p class="hint">' + salesLine(st) + '. Karten sind übertragbar.</p>' +
         trustHtml();
     } else {
       aside = '' +
         '<h3>Karten kaufen</h3>' +
-        '<p class="muted" style="font-size:.88rem;margin-bottom:14px">Wähle die Anzahl. Preis pro Karte: ' + eur(types[0].price) + '.</p>' +
+        '<p class="muted" style="font-size:.88rem;margin-bottom:14px">Preis pro Karte: ' + eur(types[0].price) + '. Freie Platzwahl, keine festen Plätze.</p>' +
         '<label for="qty">Anzahl Karten</label>' +
         '<div class="stepper">' +
           '<button type="button" data-action="qty-minus" aria-label="weniger">−</button>' +
@@ -540,23 +738,22 @@
         '</div>' +
         '<div class="total"><span>Gesamt</span><strong id="total">' + eur(types[0].price) + '</strong></div>' +
         '<button class="btn btn-primary btn-block mt-s" data-action="to-checkout" data-event="' + ev.id + '">Weiter zur Kasse</button>' +
+        '<p class="hint">' + salesLine(st) + '. Karten sind übertragbar.</p>' +
         trustHtml();
     }
 
     var left = numbered
-      ? '<div class="card pad seat-card">' +
+      ? '<div class="card seat-card">' +
           '<div class="seat-card-head"><h3 style="margin:0">Saalplan</h3>' +
-          '<p class="hint" style="margin:0">' + (ev.layout === 'tables' ? 'Tippe die Plätze an deinem Tisch an' : 'Tippe deine Plätze an') + ' · bis zu 8 Karten' +
-          (ev.layout === 'tables' ? ' · Tischnummer antippen = ganzer Tisch' : '') + '</p></div>' +
+          '<p class="hint" style="margin:0">' + (ev.layout === 'tables' ? 'Tisch antippen = ganzer Tisch' : 'Plätze antippen') + ' · bis zu 8 Karten</p></div>' +
           seatMapHtml(ev) +
         '</div>'
-      : '<div class="card pad seat-card">' +
+      : '<div class="card pad">' +
           '<h3 style="margin:0 0 6px">Freie Platzwahl</h3>' +
           '<p class="muted" style="margin:0">Bei dieser Veranstaltung gibt es keine festen Plätze. Du zeigst dein Ticket am Eingang vor und suchst dir einen Platz.</p>' +
         '</div>';
 
-    return '<p class="muted" style="margin-bottom:14px"><a href="#/">← Alle Veranstaltungen</a></p>' +
-      head +
+    return crumb + head +
       '<div class="event-layout">' + left + '<aside class="card pad buy-box">' + aside + '</aside></div>';
   }
 
@@ -718,6 +915,64 @@
   }
 
   // ---------------------------------------------------------------- admin
+  function dtInput(d) {
+    function p(n) { return String(n).padStart(2, '0'); }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function adminNav(tab) {
+    var cur = (tab === 'neu' || tab === 'bearbeiten' || tab === 'sperren') ? 'veranstaltungen' : tab;
+    var items = [['uebersicht', 'Übersicht'], ['veranstaltungen', 'Veranstaltungen'], ['bestellungen', 'Bestellungen'], ['einlass', 'Einlass']];
+    return '<aside class="admin-nav">' +
+      items.map(function (it) {
+        return '<button type="button" data-action="tab" data-tab="' + it[0] + '" class="' + (cur === it[0] ? 'active' : '') + '">' + it[1] + '</button>';
+      }).join('') +
+      '<div class="nav-sep"></div>' +
+      '<a class="nav-shop" href="index.html">Zum Shop ↗</a>' +
+      '<div class="nav-foot">Demo-Zugang<br>PIN 4711</div>' +
+    '</aside>';
+  }
+
+  function adminEventRow(r, archived) {
+    var ev = r.ev, st = r.st, sold = r.sold, rev = r.rev;
+    var pct = Math.min(100, Math.round((sold / ev.capacity) * 100));
+    return '<div class="ev-row">' +
+      '<div class="ev-row-main">' +
+        '<strong>' + esc(ev.name) + '</strong>' +
+        '<div class="sub">' + fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr · ' + esc(ev.venue) + '</div>' +
+        '<div style="display:flex;gap:8px;align-items:center;margin-top:9px;flex-wrap:wrap">' +
+          statePill(st) +
+          '<span class="pill pill-soft">' + ev.capacity + ' Plätze</span>' +
+          '<span class="muted" style="font-size:.79rem">' + salesLine(st) + '</span>' +
+        '</div>' +
+        '<div class="progress" style="margin-top:11px;max-width:340px"><i style="width:' + pct + '%"></i></div>' +
+      '</div>' +
+      '<div class="ev-row-num">' + sold + ' / ' + ev.capacity + '<span>' + eur(rev) + ' Umsatz</span></div>' +
+      '<div class="ev-row-actions">' +
+        '<a class="btn btn-ghost btn-sm" href="#/verein/bearbeiten/' + ev.id + '">' + (archived ? 'Verlängern' : 'Bearbeiten') + '</a>' +
+        (archived ? '' : '<a class="btn btn-ghost btn-sm" href="#/verein/sperren/' + ev.id + '">Plätze sperren</a>') +
+        '<a class="btn btn-ghost btn-sm" href="#/event/' + ev.id + '">Im Shop</a>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function salesFields(ev) {
+    var from = ev && ev.salesFrom ? toInputVal(ev.salesFrom) : dtInput(new Date());
+    var to = ev && ev.salesTo ? toInputVal(ev.salesTo) : '';
+    return '' +
+      '<div class="sales-window">' +
+        '<div class="field"><label for="evSalesFrom">Vorverkauf ab</label>' +
+          '<input id="evSalesFrom" type="datetime-local" value="' + from + '"></div>' +
+        '<div class="field"><label for="evSalesTo">Vorverkauf bis</label>' +
+          '<input id="evSalesTo" type="datetime-local" value="' + to + '"></div>' +
+      '</div>' +
+      '<div class="sales-preview" id="salesPreview"></div>' +
+      '<p class="hint">Nach dem Enddatum verschwindet die Veranstaltung automatisch aus dem Shop. ' +
+        'Bereits gekaufte Karten bleiben gültig – QR-Codes und Einlass funktionieren weiter. ' +
+        'Feld „bis“ leer lassen: dann läuft der Verkauf bis zum Veranstaltungsbeginn.</p>' +
+      '<button type="button" class="btn-link" data-action="sales-to-eventday" style="margin-top:6px">Ende auf den Tag vor dem Termin setzen</button>';
+  }
+
   function viewAdmin(tab, extra) {
     if (!isAdmin()) return viewPin();
     tab = tab || 'uebersicht';
@@ -727,20 +982,22 @@
     var totalTickets = allOrders.reduce(function (n, o) { return n + o.tickets.length; }, 0);
     var avg = allOrders.length ? totalRevenue / allOrders.length : 0;
 
+    var rows = evs.map(function (ev) {
+      return { ev: ev, st: salesState(ev), sold: soldCount(ev.id), rev: revenue(ev.id) };
+    }).sort(function (a, b) { return a.ev.date < b.ev.date ? -1 : 1; });
+    var active = rows.filter(function (r) { return r.st.state !== 'ended'; });
+    var ended = rows.filter(function (r) { return r.st.state === 'ended'; });
+
     var head = '' +
       '<div class="admin-head">' +
         '<div><h1>Vereinsbereich</h1>' +
-        '<p class="muted" style="margin:4px 0 0">Veranstaltungen, Bestellungen und Einlass · TSV Reiterswiesen</p></div>' +
-        '<div style="display:flex;gap:10px"><button class="btn btn-ghost btn-sm" data-action="logout">Abmelden</button></div>' +
+        '<p class="muted" style="margin:0;font-size:.92rem">Veranstaltungen, Vorverkauf, Bestellungen und Einlass · TSV Reiterswiesen</p></div>' +
+        '<button class="btn btn-ghost btn-sm" data-action="logout">Abmelden</button>' +
       '</div>' +
-      '<div class="tabs">' +
-        '<button data-action="tab" data-tab="uebersicht" class="' + (tab === 'uebersicht' ? 'active' : '') + '">Übersicht</button>' +
-        '<button data-action="tab" data-tab="veranstaltungen" class="' + (tab === 'veranstaltungen' ? 'active' : '') + '">Veranstaltungen</button>' +
-        '<button data-action="tab" data-tab="bestellungen" class="' + (tab === 'bestellungen' ? 'active' : '') + '">Bestellungen</button>' +
-        '<button data-action="tab" data-tab="einlass" class="' + (tab === 'einlass' ? 'active' : '') + '">Einlass</button>' +
-      '</div>';
+      '<div class="admin-shell">' + adminNav(tab) + '<div class="admin-main">';
 
     var body = '';
+
     if (tab === 'uebersicht') {
       body = '' +
         '<div class="stats">' +
@@ -749,103 +1006,51 @@
           stat(String(allOrders.length), 'Bestellungen') +
           stat(eur(avg), 'Ø Bestellwert') +
         '</div>' +
-        '<div class="card pad">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px">' +
-            '<h2 style="font-size:1.1rem;margin:0">Veranstaltungen</h2>' +
+        '<div class="admin-card">' +
+          '<div class="row-between" style="margin-bottom:8px">' +
+            '<div><h2 style="font-size:1.05rem;margin:0">Veranstaltungen</h2>' +
+            '<p class="muted" style="margin:3px 0 0;font-size:.85rem">' +
+              active.length + ' mit laufendem oder geplantem Vorverkauf' + (ended.length ? ' · ' + ended.length + ' im Archiv' : '') +
+            '</p></div>' +
             '<button class="btn btn-primary btn-sm" data-action="tab" data-tab="neu">+ Neue Veranstaltung</button>' +
           '</div>' +
-          evs.map(function (ev) {
-            var sold = soldCount(ev.id), pct = Math.round((sold / ev.capacity) * 100);
-            return '<div style="padding:14px 0;border-bottom:1px solid #eef0f5">' +
-              '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
-                '<div><strong>' + esc(ev.name) + '</strong><div class="muted" style="font-size:.85rem">' +
-                  fmtDate(ev.date) + ' · ' + esc(ev.time) + ' Uhr · ' + eur(ev.price) + ' · ' + esc(ev.venue) + '</div></div>' +
-                '<div style="text-align:right"><strong>' + sold + ' / ' + ev.capacity + '</strong>' +
-                  '<div class="muted" style="font-size:.85rem">' + eur(revenue(ev.id)) + ' Umsatz</div></div>' +
-              '</div>' +
-              '<div class="progress" style="margin-top:10px"><i style="width:' + pct + '%"></i></div>' +
-            '</div>';
-          }).join('') +
-        '</div>';
-    }
-
-    if (tab === 'bearbeiten') {
-      var evE = getEvent(extra);
-      if (!evE) return head + '<div class="card pad"><p class="muted" style="margin:0">Veranstaltung nicht gefunden.</p></div>';
-      if (window.__editEvId !== evE.id) {
-        typeRows = (evE.types && evE.types.length ? evE.types : [{ name: 'Eintritt', price: evE.price }]).map(function (t) { return { name: t.name, price: t.price }; });
-        window.__editEvId = evE.id;
-      }
-      var verkauft = soldCount(evE.id);
-      return head + '' +
-        '<div class="card pad" style="max-width:680px">' +
-          '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline">' +
-            '<div><h2 style="font-size:1.1rem;margin:0">Veranstaltung bearbeiten</h2>' +
-            '<p class="muted" style="margin:4px 0 0;font-size:.88rem">' + verkauft + ' Karten bereits verkauft. Bereits gekaufte Tickets behalten ihren Preis, neue Käufe zahlen den neuen.</p></div>' +
-            '<a class="btn btn-ghost btn-sm" href="#/verein/veranstaltungen">← Zurück</a>' +
+          (active.length ? active.map(function (r) { return adminEventRow(r, false); }).join('')
+            : '<p class="muted" style="margin:10px 0 0">Noch keine Veranstaltung angelegt.</p>') +
+        '</div>' +
+        '<div class="admin-card mt">' +
+          '<div class="row-between" style="margin-bottom:6px">' +
+            '<h2 style="font-size:1.05rem;margin:0">Nächste Schritte</h2>' +
           '</div>' +
-          '<form id="eventEditForm" data-id="' + esc(evE.id) + '" class="mt">' +
-            '<div class="field"><label for="eeName">Name</label><input id="eeName" required value="' + esc(evE.name) + '"></div>' +
-            '<div class="field-row">' +
-              '<div class="field"><label for="eeDate">Datum</label><input id="eeDate" type="date" required value="' + esc(evE.date) + '"></div>' +
-              '<div class="field"><label for="eeTime">Beginn</label><input id="eeTime" type="time" required value="' + esc(evE.time) + '"></div>' +
-            '</div>' +
-            '<div class="field"><label for="eeVenue">Ort</label><input id="eeVenue" required value="' + esc(evE.venue) + '"></div>' +
-            '<div class="field"><label>Ticketarten</label><div id="typeRows"></div>' +
-              '<button type="button" class="btn btn-ghost btn-sm mt-s" data-action="type-add">+ Weitere Ticketart (z. B. Kind)</button>' +
-            '</div>' +
-            '<div class="notice" style="margin-bottom:14px">' +
-              '<strong>Schnell alle Preise ändern</strong> (z. B. zwei Tage vorher alles 2 € günstiger):' +
-              '<div class="plan-tools" style="margin-top:8px">' +
-                '<div class="ptool"><span>Betrag</span><input id="priceDelta" type="number" min="0.5" step="0.5" value="2" style="width:80px"></div>' +
-                '<button type="button" class="btn btn-ghost btn-sm" data-action="price-delta" data-dir="-1">Alle um den Betrag günstiger</button>' +
-                '<button type="button" class="btn btn-ghost btn-sm" data-action="price-delta" data-dir="1">Alle teurer</button>' +
-              '</div>' +
-            '</div>' +
-            '<div class="field"><label for="eeDesc">Beschreibung</label><textarea id="eeDesc" rows="3">' + esc(evE.desc || '') + '</textarea></div>' +
-            '<div style="display:flex;gap:10px"><button class="btn btn-primary" type="submit">Änderungen speichern</button>' +
-            '<a class="btn btn-ghost" href="#/verein/veranstaltungen">Abbrechen</a></div>' +
-          '</form>' +
-        '</div>';
-    }
-
-    if (tab === 'sperren') {
-      var evb = getEvent(extra);
-      if (!evb) return head + '<div class="card pad"><p class="muted" style="margin:0">Veranstaltung nicht gefunden.</p></div>';
-      return head + '' +
-        '<div class="card pad">' +
-          '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline">' +
-            '<div><h2 style="font-size:1.1rem;margin:0">Plätze sperren · ' + esc(evb.name) + '</h2>' +
-            '<p class="muted" style="margin:4px 0 0;font-size:.88rem">Antippen sperrt oder entsperrt einen Platz. Gesperrte Plätze (z. B. für Vorstand, Helfer, Technik) sind im Shop nicht kaufbar.</p></div>' +
-            '<a class="btn btn-ghost btn-sm" href="#/verein/veranstaltungen">← Zurück</a>' +
+          '<div class="steps">' +
+            '<div class="step"><div class="num">1</div><div><h3>Veranstaltung anlegen</h3><p>Name, Termin, Ort, Ticketarten und den Vorverkaufszeitraum festlegen.</p></div></div>' +
+            '<div class="step"><div class="num">2</div><div><h3>Saalplan setzen</h3><p>Tische oder Reihen anordnen – Tisch gedrückt halten und ziehen, um ihn zu verschieben.</p></div></div>' +
+            '<div class="step"><div class="num">3</div><div><h3>Am Abend einlassen</h3><p>Im Reiter Einlass QR-Code scannen oder Code eintippen. Jede Karte zählt einmal.</p></div></div>' +
           '</div>' +
-          '<div class="mt">' + seatMapHtml(evb, 'block') + '</div>' +
-          '<p class="hint" style="margin:10px 0 0">' + (evb.blocked || []).length + ' Plätze gesperrt von ' + evb.capacity + '.</p>' +
         '</div>';
     }
 
     if (tab === 'veranstaltungen') {
       body = '' +
-        '<div style="display:flex;justify-content:flex-end;margin-bottom:14px">' +
-          '<button class="btn btn-primary" data-action="tab" data-tab="neu">+ Neue Veranstaltung</button></div>' +
-        '<div class="card pad">' +
-          '<table><thead><tr><th>Veranstaltung</th><th>Termin</th><th class="t-right">Preis</th><th class="t-right">Verkauft</th><th></th></tr></thead><tbody>' +
-          evs.map(function (ev) {
-            var sold = soldCount(ev.id);
-            return '<tr><td><strong>' + esc(ev.name) + '</strong><div class="muted" style="font-size:.82rem">' + esc(ev.venue) + '</div></td>' +
-              '<td>' + fmtDate(ev.date) + '<div class="muted" style="font-size:.82rem">' + esc(ev.time) + ' Uhr</div></td>' +
-              '<td class="t-right">' + eur(ev.price) + '</td>' +
-              '<td class="t-right">' + sold + ' / ' + ev.capacity + '</td>' +
-              '<td class="t-right" style="white-space:nowrap"><a class="btn btn-ghost btn-sm" href="#/verein/bearbeiten/' + ev.id + '">Bearbeiten</a> ' +
-              '<a class="btn btn-ghost btn-sm" href="#/verein/sperren/' + ev.id + '">Plätze sperren</a> ' +
-              '<a class="btn btn-ghost btn-sm" href="#/event/' + ev.id + '">Im Shop</a></td></tr>';
-          }).join('') +
-          '</tbody></table>' +
-        '</div>';
+        '<div class="row-between" style="margin-bottom:18px">' +
+          '<div><h2 style="font-size:1.15rem;margin:0">Veranstaltungen</h2>' +
+          '<p class="muted" style="margin:3px 0 0;font-size:.85rem">Der Vorverkauf schließt automatisch zum eingestellten Datum.</p></div>' +
+          '<button class="btn btn-primary" data-action="tab" data-tab="neu">+ Neue Veranstaltung</button>' +
+        '</div>' +
+        '<div class="admin-card">' +
+          (active.length ? active.map(function (r) { return adminEventRow(r, false); }).join('')
+            : '<p class="muted" style="margin:0">Keine Veranstaltung im Vorverkauf.</p>') +
+        '</div>' +
+        (ended.length
+          ? '<div class="archive-title">Archiv · Vorverkauf beendet</div>' +
+            '<div class="admin-card">' +
+              '<p class="muted" style="margin:0 0 6px;font-size:.85rem">Diese Veranstaltungen sind aus dem Shop verschwunden. Gekaufte Karten bleiben gültig. Über „Verlängern“ lässt sich der Verkaufszeitraum wieder öffnen.</p>' +
+              ended.map(function (r) { return adminEventRow(r, true); }).join('') +
+            '</div>'
+          : '');
     }
 
     if (tab === 'bestellungen') {
-      var rows = allOrders.slice().reverse().map(function (o) {
+      var orderRows = allOrders.slice().reverse().map(function (o) {
         var ev = getEvent(o.eventId);
         var used = o.tickets.filter(function (t) { return t.used; }).length;
         return '<tr>' +
@@ -855,107 +1060,197 @@
           '<td class="t-right">' + o.count + '</td>' +
           '<td class="t-right">' + eur(o.total) + '</td>' +
           '<td><span class="pill pill-green">bezahlt</span></td>' +
-          '<td class="t-right"><span class="pill ' + (used === o.count ? 'pill-blue' : '') + '">' + used + '/' + o.count + ' eingelassen</span></td>' +
+          '<td class="t-right"><span class="pill ' + (used === o.count ? 'pill-blue' : 'pill-soft') + '">' + used + '/' + o.count + ' eingelassen</span></td>' +
         '</tr>';
       }).join('');
-      body = '<div class="card pad">' +
+      body = '<div class="admin-card">' +
         (allOrders.length
-          ? '<table><thead><tr><th>Bestellung</th><th>Veranstaltung</th><th>Käufer</th><th class="t-right">Karten</th><th class="t-right">Summe</th><th>Status</th><th class="t-right">Einlass</th></tr></thead><tbody>' + rows + '</tbody></table>'
+          ? '<table><thead><tr><th>Bestellung</th><th>Veranstaltung</th><th>Käufer</th><th class="t-right">Karten</th><th class="t-right">Summe</th><th>Status</th><th class="t-right">Einlass</th></tr></thead><tbody>' + orderRows + '</tbody></table>'
           : '<p class="muted" style="margin:0">Noch keine Bestellungen. Im Shop eine Testbestellung durchführen, dann erscheint sie hier.</p>') +
         '</div>';
     }
 
     if (tab === 'einlass') {
-      var ev = evs[0];
-      var open = ordersFor(ev.id).reduce(function (acc, o) {
-        o.tickets.forEach(function (t) { acc.push({ order: o, ticket: t }); });
-        return acc;
-      }, []).slice(-8).reverse();
-      body = '' +
-        '<div class="door-grid">' +
-          '<div class="card pad">' +
-            '<h2 style="font-size:1.1rem">Ticket prüfen</h2>' +
-            '<p class="muted" style="font-size:.88rem">QR-Code mit der Kamera scannen oder den Code eintippen. Gültige Tickets werden als eingelöst markiert.</p>' +
-            '<div id="scanBox" style="margin-bottom:14px"></div>' +
-            '<div style="display:flex;gap:10px;margin-bottom:14px">' +
-              '<button class="btn btn-dark btn-sm" data-action="scan-start">' + icon('camera') + ' Kamera-Scanner starten</button>' +
-              '<button class="btn btn-ghost btn-sm" data-action="scan-stop">Stopp</button>' +
+      var ev = (active[0] || rows[0] || {}).ev;
+      if (!ev) {
+        body = '<div class="admin-card"><p class="muted" style="margin:0">Noch keine Veranstaltung angelegt.</p></div>';
+      } else {
+        var openTickets = ordersFor(ev.id).reduce(function (acc, o) {
+          o.tickets.forEach(function (t) { acc.push({ order: o, ticket: t }); });
+          return acc;
+        }, []).slice(-8).reverse();
+        body = '' +
+          '<div class="door-grid">' +
+            '<div class="admin-card">' +
+              '<h2 style="font-size:1.05rem">Ticket prüfen</h2>' +
+              '<p class="muted" style="font-size:.86rem">QR-Code mit der Kamera scannen oder den Code eintippen.</p>' +
+              '<div id="scanBox" style="margin-bottom:14px"></div>' +
+              '<div style="display:flex;gap:8px;margin-bottom:14px">' +
+                '<button class="btn btn-dark btn-sm" data-action="scan-start">' + icon('camera') + ' Kamera starten</button>' +
+                '<button class="btn btn-ghost btn-sm" data-action="scan-stop">Stopp</button>' +
+              '</div>' +
+              '<div class="field"><input id="doorCode" class="scan-input" placeholder="TSV-XXXX-XXXX" autocomplete="off"></div>' +
+              '<div style="display:flex;gap:10px">' +
+                '<button class="btn btn-primary" data-action="door-check">Prüfen</button>' +
+                '<button class="btn btn-ghost" data-action="door-clear">Zurücksetzen</button>' +
+              '</div>' +
+              '<div id="doorResult"></div>' +
             '</div>' +
-            '<div class="field"><input id="doorCode" class="scan-input" placeholder="TSV-XXXX-XXXX" autocomplete="off"></div>' +
-            '<div style="display:flex;gap:10px">' +
-              '<button class="btn btn-primary" data-action="door-check">Prüfen</button>' +
-              '<button class="btn btn-ghost" data-action="door-clear">Zurücksetzen</button>' +
+            '<div class="admin-card">' +
+              '<h2 style="font-size:1.05rem">Zuletzt gekaufte Karten</h2>' +
+              '<p class="muted" style="font-size:.86rem">Zum Testen direkt antippen.</p>' +
+              '<div class="scan-list">' +
+                (openTickets.length ? openTickets.map(function (x) {
+                  return '<div><span><strong>' + esc(x.ticket.code) + '</strong><br><span class="muted" style="font-size:.78rem">' +
+                    esc(x.order.buyer.first + ' ' + x.order.buyer.last) + ' · ' + seatLabel(x.ticket.seatIndex, getEvent(x.order.eventId)).short + '</span></span>' +
+                    (x.ticket.used
+                      ? '<span class="pill pill-blue">eingelöst</span>'
+                      : '<button class="btn btn-ghost btn-sm" data-action="door-quick" data-code="' + esc(x.ticket.code) + '">Prüfen</button>') +
+                  '</div>';
+                }).join('') : '<p class="muted" style="margin:0">Noch keine Karten verkauft.</p>') +
+              '</div>' +
             '</div>' +
-            '<div id="doorResult"></div>' +
-          '</div>' +
-          '<div class="card pad">' +
-            '<h2 style="font-size:1.1rem">Zuletzt gekaufte Karten</h2>' +
-            '<p class="muted" style="font-size:.88rem">Zum Testen direkt antippen.</p>' +
-            '<div class="scan-list">' +
-              (open.length ? open.map(function (x) {
-                return '<div><span><strong>' + esc(x.ticket.code) + '</strong><br><span class="muted" style="font-size:.78rem">' +
-                  esc(x.order.buyer.first + ' ' + x.order.buyer.last) + ' · ' + seatLabel(x.ticket.seatIndex, getEvent(x.order.eventId)).short + '</span></span>' +
-                  (x.ticket.used
-                    ? '<span class="pill pill-blue">eingelöst</span>'
-                    : '<button class="btn btn-ghost btn-sm" data-action="door-quick" data-code="' + esc(x.ticket.code) + '">Prüfen</button>') +
-                '</div>';
-              }).join('') : '<p class="muted" style="margin:0">Noch keine Karten verkauft.</p>') +
-            '</div>' +
-          '</div>' +
-          '<div class="card pad">' +
-            '<h2 style="font-size:1.1rem">Abendkasse</h2>' +
-            '<p class="muted" style="font-size:.88rem">Karte an der Abendkasse verkaufen (bar). Nimmt automatisch den nächsten freien Platz aus demselben Bestand – so kann online und am Abend nichts doppelt vergeben werden.</p>' +
-            '<div class="field"><label for="akName">Name des Gastes (optional)</label><input id="akName" placeholder="z. B. Familie Huber"></div>' +
-            '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
+            '<div class="admin-card">' +
+              '<h2 style="font-size:1.05rem">Abendkasse</h2>' +
+              '<p class="muted" style="font-size:.86rem">Karte an der Abendkasse verkaufen (bar). Es wird automatisch der nächste freie Platz aus demselben Bestand vergeben.</p>' +
+              '<div class="field"><label for="akName">Name des Gastes (optional)</label><input id="akName" placeholder="z. B. Familie Huber"></div>' +
               '<button class="btn btn-primary" data-action="abendkasse" data-event="' + ev.id + '">Karte verkaufen · ' + eur(evTypes(ev)[0].price) + '</button>' +
+              '<div id="akResult" style="margin-top:12px"></div>' +
+              '<p class="hint">Für ' + esc(ev.name) + ' · noch ' + freeSeats(ev).length + ' Plätze frei</p>' +
             '</div>' +
-            '<div id="akResult" style="margin-top:10px"></div>' +
-            '<p class="hint" style="margin:8px 0 0">Für ' + esc(ev.name) + ' · noch ' + freeSeats(ev).length + ' Plätze frei</p>' +
-          '</div>' +
-        '</div>';
+          '</div>';
+      }
     }
 
     if (tab === 'neu') {
-      body = '<div class="card pad ev-form">' +
-        '<h2 style="font-size:1.1rem">Neue Veranstaltung anlegen</h2>' +
-        '<p class="muted" style="font-size:.88rem">Nach dem Speichern ist die Veranstaltung sofort im Shop sichtbar.</p>' +
-        '<form id="eventForm">' +
-          '<div class="field"><label for="evName">Name</label><input id="evName" name="name" required placeholder="z. B. Sportlerball 2027"></div>' +
-          '<div class="field-row">' +
-            '<div class="field"><label for="evDate">Datum</label><input id="evDate" name="date" type="date" required value="2027-03-14"></div>' +
-            '<div class="field"><label for="evTime">Beginn</label><input id="evTime" name="time" type="time" required value="19:30"></div>' +
+      var d0 = new Date();
+      var dEnd = new Date(d0.getTime() + 86400000 * 21);
+      body = '<div class="admin-card">' +
+        '<div class="row-between" style="margin-bottom:22px">' +
+          '<div><h2 style="font-size:1.15rem;margin:0">Neue Veranstaltung</h2>' +
+          '<p class="muted" style="margin:3px 0 0;font-size:.85rem">Vier Schritte: Termin, Vorverkauf, Preise, Plätze.</p></div>' +
+          '<a class="btn btn-ghost btn-sm" href="#/verein/veranstaltungen">← Zurück</a>' +
+        '</div>' +
+        '<form id="eventForm" novalidate>' +
+          '<div class="form-section">' +
+            '<div class="form-section-head"><span class="n">1</span><div><h3>Termin</h3><p>So erscheint die Veranstaltung im Shop.</p></div></div>' +
+            '<div class="field"><label for="evName">Name</label><input id="evName" name="name" required placeholder="z. B. Sportlerball 2027"></div>' +
+            '<div class="field-row">' +
+              '<div class="field"><label for="evDate">Datum</label><input id="evDate" name="date" type="date" required value="2027-03-14"></div>' +
+              '<div class="field"><label for="evTime">Beginn</label><input id="evTime" name="time" type="time" required value="19:30"></div>' +
+            '</div>' +
+            '<div class="field"><label for="evVenue">Ort</label><input id="evVenue" name="venue" required value="Mehrzweckhalle Reiterswiesen"></div>' +
+            '<div class="field"><label for="evDesc">Beschreibung</label><textarea id="evDesc" name="desc" rows="3" placeholder="Was erwartet die Gäste?"></textarea></div>' +
           '</div>' +
-          '<div class="field"><label for="evVenue">Ort</label><input id="evVenue" name="venue" required value="Mehrzweckhalle Reiterswiesen"></div>' +
-          '<div class="field-row">' +
+          '<div class="form-section">' +
+            '<div class="form-section-head"><span class="n">2</span><div><h3>Vorverkauf</h3><p>Zeitraum, in dem Karten verkauft werden.</p></div></div>' +
+            salesFields(null) +
+          '</div>' +
+          '<div class="form-section">' +
+            '<div class="form-section-head"><span class="n">3</span><div><h3>Preise</h3><p>Der erste Preis erscheint im Shop als „ab“-Preis.</p></div></div>' +
+            '<div class="field"><div id="typeRows"></div>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="type-add">+ Weitere Ticketart (z. B. Kind)</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-section">' +
+            '<div class="form-section-head"><span class="n">4</span><div><h3>Plätze & Saalplan</h3><p>Tische selbst setzen, Reihen erzeugen oder freie Platzwahl.</p></div></div>' +
             '<div class="field"><label for="evLayout">Platzvergabe</label><select id="evLayout" name="layout">' +
               '<option value="tables" selected>Tische im Saalplan (selbst setzen)</option>' +
               '<option value="rows">Feste Reihen mit Platznummer</option>' +
               '<option value="free">Freie Platzwahl</option>' +
             '</select></div>' +
-            '<div class="field"><label>Ticketarten</label><div id="typeRows"></div>' +
-              '<button type="button" class="btn btn-ghost btn-sm mt-s" data-action="type-add">+ Weitere Ticketart (z. B. Kind)</button>' +
-              '<p class="hint" style="margin:6px 0 0">Der erste Preis ist der Preis, der im Shop angezeigt wird.</p>' +
-            '</div>' +
+            '<div class="field" id="capField" style="display:none"><label for="evCap">Anzahl Karten</label><input id="evCap" name="capacity" type="number" min="1" step="1" value="150"></div>' +
+            '<div id="planField"><div id="planEdit"></div></div>' +
           '</div>' +
-          '<div class="field" id="capField" style="display:none"><label for="evCap">Anzahl Karten</label><input id="evCap" name="capacity" type="number" min="1" step="1" value="150"></div>' +
-          '<div class="field" id="planField"><label>Saalplan</label>' +
-            '<p class="hint" style="margin:0 0 8px">Tisch anklicken oder mit der Maus verschieben. Die Tische heißen automatisch Tisch 1, Tisch 2, …</p>' +
-            '<div id="planEdit"></div>' +
+          '<div class="form-actions">' +
+            '<button class="btn btn-primary" type="submit">Veranstaltung anlegen</button>' +
+            '<button class="btn btn-ghost" type="button" data-action="tab" data-tab="veranstaltungen">Abbrechen</button>' +
           '</div>' +
-          '<div class="field"><label for="evDesc">Beschreibung</label><textarea id="evDesc" name="desc" rows="3" placeholder="Was erwartet die Gäste?"></textarea></div>' +
-          '<div style="display:flex;gap:10px"><button class="btn btn-primary" type="submit">Veranstaltung anlegen</button>' +
-          '<button class="btn btn-ghost" type="button" data-action="tab" data-tab="veranstaltungen">Abbrechen</button></div>' +
         '</form>' +
       '</div>';
     }
 
-    return head + body;
+    if (tab === 'bearbeiten') {
+      var evE = getEvent(extra);
+      if (!evE) return head + '<div class="admin-card"><p class="muted" style="margin:0">Veranstaltung nicht gefunden.</p></div></div></div>';
+      if (window.__editEvId !== evE.id) {
+        typeRows = (evE.types && evE.types.length ? evE.types : [{ name: 'Eintritt', price: evE.price }]).map(function (t) { return { name: t.name, price: t.price }; });
+        window.__editEvId = evE.id;
+      }
+      var verkauft = soldCount(evE.id);
+      body = '<div class="admin-card">' +
+        '<div class="row-between" style="margin-bottom:22px">' +
+          '<div><h2 style="font-size:1.15rem;margin:0">' + esc(evE.name) + '</h2>' +
+          '<p class="muted" style="margin:3px 0 0;font-size:.85rem">' + verkauft + ' Karten verkauft · bereits gekaufte Tickets behalten ihren Preis</p></div>' +
+          '<a class="btn btn-ghost btn-sm" href="#/verein/veranstaltungen">← Zurück</a>' +
+        '</div>' +
+        '<form id="eventEditForm" data-id="' + esc(evE.id) + '" novalidate>' +
+          '<div class="form-section">' +
+            '<div class="form-section-head"><span class="n">1</span><div><h3>Termin</h3></div></div>' +
+            '<div class="field"><label for="eeName">Name</label><input id="eeName" required value="' + esc(evE.name) + '"></div>' +
+            '<div class="field-row">' +
+              '<div class="field"><label for="eeDate">Datum</label><input id="eeDate" type="date" required value="' + esc(evE.date) + '"></div>' +
+              '<div class="field"><label for="eeTime">Beginn</label><input id="eeTime" type="time" required value="' + esc(evE.time) + '"></div>' +
+            '</div>' +
+            '<div class="field"><label for="eeVenue">Ort</label><input id="eeVenue" required value="' + esc(evE.venue) + '"></div>' +
+            '<div class="field"><label for="eeDesc">Beschreibung</label><textarea id="eeDesc" rows="3">' + esc(evE.desc || '') + '</textarea></div>' +
+          '</div>' +
+          '<div class="form-section">' +
+            '<div class="form-section-head"><span class="n">2</span><div><h3>Vorverkauf</h3><p>Verlängern oder früher schließen.</p></div></div>' +
+            salesFields(evE) +
+          '</div>' +
+          '<div class="form-section">' +
+            '<div class="form-section-head"><span class="n">3</span><div><h3>Preise</h3><p>Neue Preise gelten nur für neue Käufe.</p></div></div>' +
+            '<div class="field"><div id="typeRows"></div>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="type-add">+ Weitere Ticketart</button>' +
+            '</div>' +
+            '<div class="plan-tools" style="margin-top:10px">' +
+              '<div class="ptool"><span>Betrag</span><input id="priceDelta" type="number" min="0.5" step="0.5" value="2"></div>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="price-delta" data-dir="-1">Alle günstiger</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="price-delta" data-dir="1">Alle teurer</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-actions">' +
+            '<button class="btn btn-primary" type="submit">Änderungen speichern</button>' +
+            '<a class="btn btn-ghost" href="#/verein/veranstaltungen">Abbrechen</a>' +
+            '<div class="spacer"></div>' +
+            '<a class="btn btn-ghost" href="#/verein/sperren/' + evE.id + '">Plätze sperren</a>' +
+          '</div>' +
+        '</form>' +
+      '</div>';
+    }
+
+    if (tab === 'sperren') {
+      var evb = getEvent(extra);
+      if (!evb) return head + '<div class="admin-card"><p class="muted" style="margin:0">Veranstaltung nicht gefunden.</p></div></div></div>';
+      body = '<div class="admin-card">' +
+        '<div class="row-between" style="margin-bottom:18px">' +
+          '<div><h2 style="font-size:1.1rem;margin:0">Plätze sperren · ' + esc(evb.name) + '</h2>' +
+          '<p class="muted" style="margin:3px 0 0;font-size:.85rem">Antippen sperrt oder entsperrt einen Platz – zum Beispiel für Vorstand, Helfer oder Technik.</p></div>' +
+          '<a class="btn btn-ghost btn-sm" href="#/verein/veranstaltungen">← Zurück</a>' +
+        '</div>' +
+        seatMapHtml(evb, 'block') +
+        '<p class="hint">' + (evb.blocked || []).length + ' Plätze gesperrt von ' + evb.capacity + '.</p>' +
+      '</div>';
+    }
+
+    return head + body + '</div></div>';
   }
 
   // ---------------------------------------------------------------- Saalplan-Editor (Verein)
-  var draft = { mode: 'tables', tables: [], sel: -1, perTable: 8, shape: 'round', tablesPerRow: 4, tableRows: 3, rowsCount: 4, seatsPerRow: 12, zones: [{ name: 'Kat. 1', color: '#a30f22', extra: 0 }], rowZones: [] };
+  var draft = {
+    tables: [], sel: -1, perTable: 8, shape: 'round', tablesPerRow: 4, tableRows: 3,
+    rowsCount: 8, seatsPerRow: 14,
+    zones: [{ name: 'Kat. 1', color: '#a5121f', extra: 0 }], rowZones: [], snap: true
+  };
+  var planHistory = [];
   function resetDraft() {
-    draft = { mode: 'tables', tables: [], sel: -1, perTable: 8, shape: 'round', tablesPerRow: 4, tableRows: 3, rowsCount: 4, seatsPerRow: 12, zones: [{ name: 'Kat. 1', color: '#a30f22', extra: 0 }], rowZones: [] };
+    draft = {
+      tables: [], sel: -1, perTable: 8, shape: 'round', tablesPerRow: 4, tableRows: 3,
+      rowsCount: 8, seatsPerRow: 14,
+      zones: [{ name: 'Kat. 1', color: '#a5121f', extra: 0 }], rowZones: [], snap: true
+    };
+    planHistory = [];
     typeRows = [{ name: 'Erwachsene', price: 10 }];
   }
   function planTotal() { return draft.tables.reduce(function (n, t) { return n + t.seats; }, 0); }
@@ -982,7 +1277,7 @@
     }).join('');
   }
 
-  var ZONE_COLORS = ['#a30f22', '#1b4ed8', '#0f7a46'];
+  var ZONE_COLORS = ['#a5121f', '#1b4ed8', '#0f7a46'];
   function readZones() {
     var chips = document.querySelectorAll('#planEdit .zone-chip');
     if (!chips.length) return draft.zones;
@@ -1008,7 +1303,7 @@
       for (var c = 0; c < perRow; c++) {
         draft.tables.push({
           x: Math.round(((c + 0.5) / perRow) * 1000) / 10,
-          y: Math.round(((r + 0.5) / rowCount) * 1000) / 10,
+          y: Math.round(12 + ((r + 0.5) / rowCount) * 78),
           seats: seats,
           shape: (mix && r % 2 === 1) ? 'rect' : shape
         });
@@ -1017,62 +1312,21 @@
     draft.sel = -1;
   }
 
-  function renderPlanEditor() {
-    var box = document.getElementById('planEdit');
-    if (!box) return;
-    var mode = planLayout();
+  function pushHistory() {
+    planHistory.push(JSON.stringify({ tables: draft.tables, zones: draft.zones, sel: draft.sel }));
+    if (planHistory.length > 30) planHistory.shift();
+  }
+  function undoPlan() {
+    if (!planHistory.length) { toast('Nichts rückgängig zu machen'); return; }
+    var s = JSON.parse(planHistory.pop());
+    draft.tables = s.tables;
+    draft.zones = s.zones;
+    draft.sel = s.sel;
+    renderPlanEditor();
+  }
 
-    if (mode === 'free') {
-      box.innerHTML = '<p class="hint" style="margin:0">Freie Platzwahl: keine Plätze nötig. Der Verein gibt nur die Anzahl der Karten an.</p>';
-      return;
-    }
-
-    var gen;
-    if (mode === 'rows') {
-      gen = '<div class="gen-fields">' +
-        '<label>Reihen<input id="genRows" type="number" min="1" max="30" value="' + draft.rowsCount + '"></label>' +
-        '<label>Plätze pro Reihe<input id="genSeats" type="number" min="1" max="40" value="' + draft.seatsPerRow + '"></label>' +
-        '<button type="button" class="btn btn-dark btn-sm" data-action="gen-plan">Plan erzeugen</button>' +
-      '</div>';
-    } else {
-      gen = '<div class="gen-fields">' +
-        '<label>Tische pro Reihe<input id="genPerRow" type="number" min="1" max="10" value="' + draft.tablesPerRow + '"></label>' +
-        '<label>Reihen<input id="genRowCount" type="number" min="1" max="10" value="' + draft.tableRows + '"></label>' +
-        '<label>Plätze pro Tisch<input id="genSeatsPerTable" type="number" min="1" max="16" value="' + draft.perTable + '"></label>' +
-        '<label>Form<select id="genShape"><option value="round"' + (draft.shape === 'round' ? ' selected' : '') + '>Rund</option><option value="rect"' + (draft.shape === 'rect' ? ' selected' : '') + '>Eckig</option></select></label>' +
-        '<button type="button" class="btn btn-dark btn-sm" data-action="gen-plan">Plan erzeugen</button>' +
-        '<button type="button" class="btn btn-ghost btn-sm" data-action="gen-mixed">Gemischt (rund + eckig)</button>' +
-      '</div>';
-    }
-
-    var preview = '';
-    if (mode === 'rows') {
-      var rn = draft.rowsCount, sn = draft.seatsPerRow, rowsHtml = '';
-      for (var r = 0; r < Math.min(rn, 14); r++) {
-        var seats = '';
-        for (var k = 0; k < Math.min(sn, 26); k++) seats += '<i></i>';
-        rowsHtml += '<div class="rowprev"><span>R' + (r + 1) + '</span><div>' + seats + '</div>' +
-          (draft.zones.length > 1 ? '<select data-rowzone="' + r + '">' + draft.zones.map(function (z, zi) {
-            return '<option value="' + zi + '"' + (((draft.rowZones || [])[r] || 0) === zi ? ' selected' : '') + '>' + (zi + 1) + '</option>';
-          }).join('') + '</select>' : '') + '</div>';
-      }
-      preview = '<div class="rowsprev">' + rowsHtml + '</div>' +
-        '<p class="hint" style="margin:8px 0 0">' + rn + ' Reihen × ' + sn + ' Plätze = <strong>' + (rn * sn) + ' Plätze</strong></p>';
-    } else {
-      var tables = draft.tables.map(function (x, i) {
-        return '<button type="button" class="pl-table' + (x.shape === 'rect' ? ' rect' : '') + (i === draft.sel ? ' sel' : '') +
-          '" data-action="plan-select" data-idx="' + i + '" style="left:' + x.x + '%;top:' + x.y + '%">Tisch ' + (i + 1) +
-          '<span>' + x.seats + '</span></button>';
-      }).join('');
-      preview = '<div class="planbox" data-action="plan-add">' +
-        (draft.tables.length ? '' : '<span class="plan-empty">Vorlage wählen oder in den Plan klicken, um einen Tisch zu setzen</span>') + tables +
-        '</div>' +
-        '<p class="hint" style="margin:8px 0 0">' + draft.tables.length + ' Tisch' + (draft.tables.length === 1 ? '' : 'e') +
-        ' · ' + planTotal() + ' Plätze · Tisch mit der Maus verschieben</p>';
-    }
-
-    var zonesHtml = '<div class="zone-editor">' +
-      '<span class="ze-label">Preiszonen</span>' +
+  function zoneEditorHtml() {
+    return '<div class="zone-editor">' +
       draft.zones.map(function (z, i) {
         return '<span class="zone-chip" style="--zc:' + z.color + '">' +
           '<i></i><input class="zone-name" data-zi="' + i + '" value="' + esc(z.name) + '" aria-label="Name der Zone">' +
@@ -1081,64 +1335,251 @@
       }).join('') +
       (draft.zones.length < 3 ? '<button type="button" class="btn btn-ghost btn-sm" data-action="zone-add">+ Zone</button>' : '') +
     '</div>';
+  }
 
-    var sel = (mode === 'tables' && draft.sel >= 0) ? draft.tables[draft.sel] : null;
-    var selTools = sel ? '<div class="plan-tools"><div class="ptool ptool-sel"><span>Tisch ' + (draft.sel + 1) + '</span>' +
-      '<div class="seg">' +
-        '<button type="button" data-action="plan-tbl-shape" data-shape="round" class="' + (sel.shape === 'rect' ? '' : 'on') + '">Rund</button>' +
-        '<button type="button" data-action="plan-tbl-shape" data-shape="rect" class="' + (sel.shape === 'rect' ? 'on' : '') + '">Eckig</button>' +
+  function selPanelHtml() {
+    var t = draft.sel >= 0 ? draft.tables[draft.sel] : null;
+    if (!t) {
+      return '<div class="sel-panel" id="selPanel">' +
+        '<div class="head"><b>Auswahl</b></div>' +
+        '<div class="sel-empty">Tisch antippen, um Plätze, Form und Zone einzustellen.<br>Gedrückt halten und ziehen verschiebt ihn.</div>' +
+      '</div>';
+    }
+    return '<div class="sel-panel" id="selPanel">' +
+      '<div class="head"><b>Tisch ' + (draft.sel + 1) + '</b>' +
+        '<button type="button" class="tr-del" data-action="plan-del" title="Tisch löschen" aria-label="Tisch löschen">×</button></div>' +
+      '<div class="kv">' +
+        '<div class="kv-row"><span>Plätze</span><span class="stepper sm">' +
+          '<button type="button" data-action="plan-seat-minus" aria-label="weniger Plätze">−</button>' +
+          '<span>' + t.seats + '</span>' +
+          '<button type="button" data-action="plan-seat-plus" aria-label="mehr Plätze">+</button></span></div>' +
+        '<div class="kv-row"><span>Form</span><span class="seg">' +
+          '<button type="button" data-action="plan-tbl-shape" data-shape="round" class="' + (t.shape === 'rect' ? '' : 'on') + '">Rund</button>' +
+          '<button type="button" data-action="plan-tbl-shape" data-shape="rect" class="' + (t.shape === 'rect' ? 'on' : '') + '">Eckig</button></span></div>' +
+        (draft.zones.length > 1
+          ? '<div class="kv-row"><span>Zone</span><span class="seg zone-seg">' + draft.zones.map(function (z, i) {
+              return '<button type="button" data-action="plan-table-zone" data-zi="' + i + '" style="--zc:' + z.color + '" class="' + ((t.z || 0) === i ? 'on' : '') + '" title="' + esc(z.name) + '"></button>';
+            }).join('') + '</span></div>'
+          : '') +
+        '<div class="kv-row"><span></span><button type="button" class="btn btn-ghost btn-sm" data-action="plan-duplicate">Duplizieren</button></div>' +
       '</div>' +
-      (draft.zones.length > 1 ? '<div class="seg zone-seg">' + draft.zones.map(function (z, i) {
-        return '<button type="button" data-action="plan-table-zone" data-zi="' + i + '" style="--zc:' + z.color + '" class="' + ((sel.z || 0) === i ? 'on' : '') + '">' + (i + 1) + '</button>';
-      }).join('') + '</div>' : '') +
-      '<div class="stepper sm"><button type="button" data-action="plan-seat-minus">−</button><span>' + sel.seats + '</span><button type="button" data-action="plan-seat-plus">+</button></div>' +
-      '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-del">Tisch löschen</button></div></div>' : '';
+    '</div>';
+  }
 
-    var tplTools = '<div class="plan-tools">' +
-      '<div class="ptool ptool-tpl"><span>Saalplan-Vorlage</span>' +
-        '<select id="planTpl" class="tpl-sel"><option value="">Vorlage wählen …</option>' +
-          savedPlans().map(function (p, i) { return '<option value="' + i + '">' + esc(p.name) + ' (' + p.tables.length + ' Tische)</option>'; }).join('') +
-        '</select>' +
+  function templateHtml() {
+    return '<div>' +
+      '<h4>Vorlagen</h4>' +
+      '<select id="planTpl" class="tpl-sel" aria-label="Gespeicherte Vorlage">' +
+        '<option value="">Vorlage wählen …</option>' +
+        savedPlans().map(function (p, i) { return '<option value="' + i + '">' + esc(p.name) + ' (' + p.tables.length + ' Tische)</option>'; }).join('') +
+      '</select>' +
+      '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">' +
         '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-load">Laden</button>' +
-        '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-save">Als Vorlage speichern</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-save">Speichern</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderPlanEditor() {
+    var box = document.getElementById('planEdit');
+    if (!box) return;
+    var mode = planLayout();
+
+    if (mode === 'free') {
+      box.innerHTML = '<p class="hint" style="margin:0">Freie Platzwahl: Es braucht keinen Saalplan. Der Verein gibt nur die Anzahl der Karten an.</p>';
+      return;
+    }
+
+    var head = '<div class="editor-head">' +
+      '<div class="presets">' +
+        '<span class="lbl">Vorlage</span>' +
+        (mode === 'tables'
+          ? '<button type="button" class="preset" data-action="plan-preset" data-preset="bankett">Bankett</button>' +
+            '<button type="button" class="preset" data-action="plan-preset" data-preset="bankett-rect">Bankett eckig</button>' +
+            '<button type="button" class="preset" data-action="plan-preset" data-preset="gross">Großer Saal</button>' +
+            '<button type="button" class="preset" data-action="plan-preset" data-preset="reihen">Reihen</button>'
+          : '<button type="button" class="preset" data-action="plan-preset" data-preset="reihen">Reihen erzeugen</button>') +
+      '</div>' +
+      '<div class="editor-tools">' +
+        (mode === 'tables'
+          ? '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-add">+ Tisch</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-snap">Raster: ' + (draft.snap ? 'an' : 'aus') + '</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-action="plan-undo">Rückgängig</button>'
+          : '') +
       '</div>' +
     '</div>';
 
-    box.innerHTML = gen + zonesHtml + preview + selTools + tplTools;
+    var canvas = '', side = '';
+
+    if (mode === 'rows') {
+      var rn = draft.rowsCount, sn = draft.seatsPerRow, rowsHtml = '';
+      for (var r = 0; r < Math.min(rn, 16); r++) {
+        var seats = '';
+        for (var k = 0; k < Math.min(sn, 24); k++) seats += '<i></i>';
+        rowsHtml += '<div class="rowprev"><span>R' + (r + 1) + '</span><div>' + seats + '</div>' +
+          (draft.zones.length > 1 ? '<select data-rowzone="' + r + '" aria-label="Zone für Reihe ' + (r + 1) + '">' + draft.zones.map(function (z, zi) {
+            return '<option value="' + zi + '"' + (((draft.rowZones || [])[r] || 0) === zi ? ' selected' : '') + '>' + esc(z.name) + '</option>';
+          }).join('') + '</select>' : '') + '</div>';
+      }
+      canvas = '<div class="gen-fields" style="margin-bottom:14px">' +
+          '<label>Reihen<input id="genRows" type="number" min="1" max="30" value="' + rn + '"></label>' +
+          '<label>Plätze pro Reihe<input id="genSeats" type="number" min="1" max="40" value="' + sn + '"></label>' +
+          '<button type="button" class="btn btn-dark btn-sm" data-action="gen-plan">Plan erzeugen</button>' +
+        '</div>' +
+        '<div class="rowsprev">' + rowsHtml + '</div>' +
+        '<p class="hint">' + rn + ' Reihen × ' + sn + ' Plätze = <strong>' + (rn * sn) + ' Plätze</strong>. ' +
+          'Bei mehreren Zonen lässt sich jede Reihe einer Zone zuordnen.</p>';
+      side = '<div><h4>Plan</h4><div class="plan-summary">' +
+          '<div><b>' + rn + '</b><span>Reihen</span></div><div><b>' + (rn * sn) + '</b><span>Plätze</span></div></div></div>' +
+        '<div><h4>Preiszonen</h4>' + zoneEditorHtml() + '</div>';
+    } else {
+      var tables = draft.tables.map(function (t, i) {
+        return '<button type="button" class="pl-table' + (t.shape === 'rect' ? ' rect' : '') + (i === draft.sel ? ' sel' : '') +
+          '" data-action="plan-select" data-idx="' + i + '" style="left:' + t.x + '%;top:' + t.y + '%" aria-label="Tisch ' + (i + 1) + ', ' + t.seats + ' Plätze">' +
+          'Tisch<b>' + (i + 1) + '</b><span>' + t.seats + ' Plätze</span></button>';
+      }).join('');
+      canvas = '<div class="plan-canvas" id="planCanvas">' +
+          '<div class="stage-band">Bühne</div>' +
+          (draft.tables.length ? tables : '<div class="plan-empty">Noch kein Tisch im Plan.<br>Oben eine Vorlage wählen oder „+ Tisch“ drücken.</div>') +
+        '</div>' +
+        '<p class="plan-tip">Tisch antippen = auswählen · gedrückt halten und ziehen = verschieben · Pfeiltasten = fein justieren</p>';
+      side = '<div><h4>Plan</h4><div class="plan-summary">' +
+          '<div><b>' + draft.tables.length + '</b><span>Tische</span></div>' +
+          '<div><b>' + planTotal() + '</b><span>Plätze</span></div></div></div>' +
+        selPanelHtml() +
+        '<div><h4>Preiszonen</h4>' + zoneEditorHtml() + '</div>' +
+        templateHtml();
+    }
+
+    box.innerHTML = '<div class="editor">' + head +
+      '<div class="editor-body"><div class="editor-canvas">' + canvas + '</div><aside class="editor-side">' + side + '</aside></div>' +
+    '</div>';
     bindPlanDrag();
   }
 
-  // Tische mit der Maus verschieben
+  // Tische verschieben: Maus sofort, Finger nach kurzem Halten (Long-Press).
   function bindPlanDrag() {
-    var box = document.querySelector('#planEdit .planbox');
-    if (!box) return;
-    var drag = null;
-    box.addEventListener('mousedown', function (e) {
-      var t = e.target.closest('.pl-table');
+    var canvas = document.querySelector('#planEdit .plan-canvas');
+    if (!canvas) return;
+    var st = null, hold = null;
+
+    function beginDrag() {
+      if (!st || st.dragging) return;
+      st.dragging = true;
+      st.el.classList.remove('holding');
+      st.el.classList.add('dragging');
+      canvas.classList.add('drag-on');
+      pushHistory();
+      if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+    }
+
+    function clearHold() { if (hold) { clearTimeout(hold); hold = null; } }
+
+    canvas.addEventListener('pointerdown', function (e) {
+      var el = e.target.closest('.pl-table');
+      if (!el) return;
+      if (e.button != null && e.button > 0) return;
+      var idx = parseInt(el.getAttribute('data-idx'), 10);
+      st = { idx: idx, el: el, r: canvas.getBoundingClientRect(), x0: e.clientX, y0: e.clientY, dragging: false, moved: false, allowNow: e.pointerType === 'mouse' };
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+      draft.sel = idx;
+      [].forEach.call(canvas.querySelectorAll('.pl-table'), function (n) { n.classList.toggle('sel', n === el); });
+      var panel = document.getElementById('selPanel');
+      if (panel) panel.outerHTML = selPanelHtml();
+      clearHold();
+      if (e.pointerType !== 'mouse') {
+        el.classList.add('holding');
+        hold = setTimeout(beginDrag, 240);
+      }
+    });
+
+    canvas.addEventListener('pointermove', function (e) {
+      if (!st) return;
+      var dx = e.clientX - st.x0, dy = e.clientY - st.y0;
+      if (!st.dragging) {
+        var dist = Math.abs(dx) + Math.abs(dy);
+        if (st.allowNow && dist > 3) {
+          beginDrag();
+        } else if (dist > 10) {
+          clearHold();
+          st.el.classList.remove('holding');
+          st = null;
+          return;
+        } else {
+          return;
+        }
+      }
+      if (e.cancelable) e.preventDefault();
+      var x = ((e.clientX - st.r.left) / st.r.width) * 100;
+      var y = ((e.clientY - st.r.top) / st.r.height) * 100;
+      x = Math.max(6, Math.min(94, x));
+      y = Math.max(8, Math.min(92, y));
+      if (draft.snap) { x = Math.round(x / 2.5) * 2.5; y = Math.round(y / 2.5) * 2.5; }
+      var t = draft.tables[st.idx];
       if (!t) return;
-      e.preventDefault();
-      var i = parseInt(t.getAttribute('data-idx'), 10);
-      var r = box.getBoundingClientRect();
-      drag = { i: i, r: r, moved: false };
-      draft.sel = i;
-      t.classList.add('sel');
+      t.x = Math.round(x * 10) / 10;
+      t.y = Math.round(y * 10) / 10;
+      st.el.style.left = t.x + '%';
+      st.el.style.top = t.y + '%';
+      st.moved = true;
     });
-    document.addEventListener('mousemove', function (e) {
-      if (!drag) return;
-      var x = Math.max(6, Math.min(94, ((e.clientX - drag.r.left) / drag.r.width) * 100));
-      var y = Math.max(8, Math.min(92, ((e.clientY - drag.r.top) / drag.r.height) * 100));
-      draft.tables[drag.i].x = Math.round(x * 10) / 10;
-      draft.tables[drag.i].y = Math.round(y * 10) / 10;
-      drag.moved = true;
-      var el = box.querySelector('.pl-table[data-idx="' + drag.i + '"]');
-      if (el) { el.style.left = draft.tables[drag.i].x + '%'; el.style.top = draft.tables[drag.i].y + '%'; }
-    });
-    document.addEventListener('mouseup', function () {
-      if (!drag) return;
-      var wasMoved = drag.moved;
-      drag = null;
-      if (wasMoved) renderPlanEditor();
-    });
+
+    function endDrag() {
+      clearHold();
+      if (!st) return;
+      var s = st;
+      st = null;
+      s.el.classList.remove('holding', 'dragging');
+      canvas.classList.remove('drag-on');
+      if (s.dragging && s.moved) toast('Tisch ' + (s.idx + 1) + ' verschoben');
+    }
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+  }
+
+  function moveSelected(dx, dy) {
+    if (draft.sel < 0 || !draft.tables[draft.sel]) return;
+    var t = draft.tables[draft.sel];
+    t.x = Math.max(6, Math.min(94, Math.round((t.x + dx) * 10) / 10));
+    t.y = Math.max(8, Math.min(92, Math.round((t.y + dy) * 10) / 10));
+    var el = document.querySelector('#planEdit .pl-table[data-idx="' + draft.sel + '"]');
+    if (el) { el.style.left = t.x + '%'; el.style.top = t.y + '%'; }
+  }
+
+  function readSalesWindow() {
+    var f = document.getElementById('evSalesFrom');
+    var t = document.getElementById('evSalesTo');
+    var from = f && f.value ? f.value : null;
+    var to = t && t.value ? t.value : null;
+    var ft = from ? new Date(from).getTime() : null;
+    var tt = to ? new Date(to).getTime() : null;
+    if (ft != null && tt != null && tt <= ft) return { ok: false, error: 'Das Ende muss nach dem Beginn des Vorverkaufs liegen.' };
+    return { ok: true, from: from, to: to };
+  }
+
+  function updateSalesPreview() {
+    var box = document.getElementById('salesPreview');
+    if (!box) return;
+    var w = readSalesWindow();
+    if (!w.ok) {
+      box.innerHTML = '<span class="dot dot-ended"></span><span style="color:var(--danger)">' + w.error + '</span>';
+      return;
+    }
+    var from = w.from ? new Date(w.from).getTime() : null;
+    var to = w.to ? new Date(w.to).getTime() : null;
+    var now = Date.now();
+    var state, txt;
+    if (to != null && now > to) {
+      state = 'ended';
+      txt = 'Vorverkauf beendet am ' + fmtDayTime(to) + ' – die Veranstaltung ist im Shop nicht mehr sichtbar.';
+    } else if (from != null && now < from) {
+      state = 'soon';
+      txt = 'Vorverkauf startet am ' + fmtDayTime(from) + '.';
+    } else {
+      state = 'open';
+      txt = 'Vorverkauf läuft' + (to ? ' bis ' + fmtDayTime(to) : ' bis zum Veranstaltungsbeginn') + '.';
+    }
+    box.innerHTML = '<span class="dot dot-' + state + '"></span><span>' + txt + '</span>';
   }
 
   function stat(val, label) {
@@ -1351,6 +1792,7 @@
     picked = [];
     if (document.getElementById('planEdit')) renderPlanEditor();
     if (document.getElementById('typeRows')) renderTypeRows();
+    if (document.getElementById('salesPreview')) updateSalesPreview();
     var el = $('#doorCode');
     if (el) el.focus();
   }
@@ -1401,16 +1843,76 @@
       return;
     }
 
+    if (a === 'scroll-events') {
+      var anchor = document.getElementById('veranstaltungen');
+      if (anchor) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
+    if (a === 'sales-to-eventday') {
+      var dateEl = document.getElementById('evDate') || document.getElementById('eeDate');
+      var toEl = document.getElementById('evSalesTo');
+      if (!dateEl || !toEl) return;
+      var pp = (dateEl.value || '').split('-');
+      if (pp.length !== 3) { toast('Bitte zuerst ein Datum wählen'); return; }
+      toEl.value = dtInput(new Date(parseInt(pp[0], 10), parseInt(pp[1], 10) - 1, parseInt(pp[2], 10) - 1, 18, 0));
+      updateSalesPreview();
+      return;
+    }
+
     if (a === 'zone-add') {
       draft.zones = readZones();
       if (draft.zones.length >= 3) return;
+      pushHistory();
       draft.zones.push({ name: 'Kat. ' + (draft.zones.length + 1), color: ZONE_COLORS[draft.zones.length % 3], extra: 0 });
       renderPlanEditor();
       return;
     }
     if (a === 'plan-table-zone') {
       if (draft.sel < 0) return;
+      pushHistory();
       draft.tables[draft.sel].z = parseInt(btn.getAttribute('data-zi'), 10) || 0;
+      renderPlanEditor();
+      return;
+    }
+    if (a === 'plan-snap') {
+      draft.snap = !draft.snap;
+      renderPlanEditor();
+      toast(draft.snap ? 'Tische richten sich am Raster aus' : 'Tische lassen sich frei verschieben');
+      return;
+    }
+    if (a === 'plan-undo') { undoPlan(); return; }
+    if (a === 'plan-preset') {
+      var pid = btn.getAttribute('data-preset');
+      if (pid === 'reihen') {
+        var selL = document.getElementById('evLayout');
+        if (selL && selL.value !== 'rows') {
+          selL.value = 'rows';
+          selL.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        draft.rowsCount = 8;
+        draft.seatsPerRow = 14;
+      } else if (pid === 'bankett') {
+        draft.perTable = 8; draft.shape = 'round'; genTables(4, 3, 8, 'round', false);
+      } else if (pid === 'bankett-rect') {
+        draft.perTable = 8; draft.shape = 'rect'; genTables(4, 3, 8, 'rect', false);
+      } else if (pid === 'gross') {
+        draft.perTable = 8; draft.shape = 'round'; genTables(5, 4, 8, 'round', false);
+      }
+      planHistory = [];
+      renderPlanEditor();
+      toast(pid === 'reihen' ? 'Reihen gesetzt' : 'Vorlage gesetzt – Tische lassen sich verschieben');
+      return;
+    }
+    if (a === 'plan-duplicate') {
+      if (draft.sel < 0 || !draft.tables[draft.sel]) return;
+      pushHistory();
+      var srcT = draft.tables[draft.sel];
+      draft.tables.splice(draft.sel + 1, 0, {
+        x: Math.min(94, srcT.x + 8), y: Math.min(92, srcT.y + 8),
+        seats: srcT.seats, shape: srcT.shape, z: srcT.z || 0
+      });
+      draft.sel = draft.sel + 1;
       renderPlanEditor();
       return;
     }
@@ -1423,9 +1925,10 @@
         return Math.max(lo, Math.min(hi, n));
       };
       var mode = planLayout();
+      pushHistory();
       if (mode === 'rows') {
-        draft.rowsCount = gv('genRows', 4, 1, 30);
-        draft.seatsPerRow = gv('genSeats', 12, 1, 40);
+        draft.rowsCount = gv('genRows', 8, 1, 30);
+        draft.seatsPerRow = gv('genSeats', 14, 1, 40);
       } else {
         draft.tablesPerRow = gv('genPerRow', 4, 1, 10);
         draft.tableRows = gv('genRowCount', 3, 1, 10);
@@ -1440,13 +1943,14 @@
     }
 
     if (a === 'plan-add') {
-      var pb = btn.getBoundingClientRect();
-      var px = ((e.clientX - pb.left) / pb.width) * 100, py = ((e.clientY - pb.top) / pb.height) * 100;
+      pushHistory();
+      var n0 = draft.tables.length;
       draft.tables.push({
-        x: Math.round(Math.max(10, Math.min(90, px)) * 10) / 10,
-        y: Math.round(Math.max(11, Math.min(89, py)) * 10) / 10,
-        seats: draft.perTable,
-        shape: draft.shape
+        x: 20 + (n0 % 5) * 15,
+        y: 24 + Math.floor((n0 % 15) / 5) * 18,
+        seats: draft.perTable || 8,
+        shape: draft.shape || 'round',
+        z: 0
       });
       draft.sel = draft.tables.length - 1;
       renderPlanEditor();
@@ -1459,12 +1963,14 @@
     }
     if (a === 'plan-del') {
       if (draft.sel >= 0) {
+        pushHistory();
         draft.tables.splice(draft.sel, 1);
         draft.sel = draft.tables.length ? Math.min(draft.sel, draft.tables.length - 1) : -1;
       }
       renderPlanEditor();
       return;
     }
+
     if (a === 'abendkasse') {
       var evk = getEvent(btn.getAttribute('data-event'));
       if (!evk) return;
@@ -1519,6 +2025,7 @@
       var selTpl = document.getElementById('planTpl');
       var pl = savedPlans()[parseInt(selTpl ? selTpl.value : '', 10)];
       if (!pl) { toast('Bitte zuerst eine Vorlage wählen'); return; }
+      pushHistory();
       draft.tables = pl.tables.map(function (t) { return { x: t.x, y: t.y, seats: t.seats, shape: t.shape || 'round' }; });
       draft.sel = -1;
       renderPlanEditor();
@@ -1554,26 +2061,18 @@
       return;
     }
 
-    if (a === 'plan-new-shape') {
-      draft.shape = btn.getAttribute('data-shape');
-      renderPlanEditor();
-      return;
-    }
     if (a === 'plan-tbl-shape') {
       if (draft.sel < 0) return;
+      pushHistory();
       draft.tables[draft.sel].shape = btn.getAttribute('data-shape');
-      renderPlanEditor();
-      return;
-    }
-    if (a === 'plan-per-plus' || a === 'plan-per-minus') {
-      draft.perTable = Math.max(2, Math.min(16, draft.perTable + (a === 'plan-per-plus' ? 1 : -1)));
       renderPlanEditor();
       return;
     }
     if (a === 'plan-seat-plus' || a === 'plan-seat-minus') {
       if (draft.sel < 0) return;
-      var dt = draft.tables[draft.sel];
-      dt.seats = Math.max(1, Math.min(16, dt.seats + (a === 'plan-seat-plus' ? 1 : -1)));
+      var dt2 = draft.tables[draft.sel];
+      pushHistory();
+      dt2.seats = Math.max(1, Math.min(16, dt2.seats + (a === 'plan-seat-plus' ? 1 : -1)));
       renderPlanEditor();
       return;
     }
@@ -1727,16 +2226,20 @@
       var evIdE = form.getAttribute('data-id');
       var typesE = readTypeRows().filter(function (t) { return t.name && !isNaN(t.price) && t.price >= 0; });
       if (!typesE.length) { toast('Bitte mindestens eine Ticketart mit Preis angeben'); return; }
-      var nm = ($('#eeName').value || '').trim();
-      var dt = $('#eeDate').value, tm = $('#eeTime').value, vn = ($('#eeVenue').value || '').trim();
-      if (!nm || !dt || !tm || !vn) { toast('Bitte Name, Datum, Uhrzeit und Ort ausfüllen'); return; }
+      var nmE = ($('#eeName').value || '').trim();
+      var dtE = $('#eeDate').value, tmE = $('#eeTime').value, vnE = ($('#eeVenue').value || '').trim();
+      if (!nmE || !dtE || !tmE || !vnE) { toast('Bitte Name, Datum, Uhrzeit und Ort ausfüllen'); return; }
+      var winE = readSalesWindow();
+      if (!winE.ok) { toast(winE.error); return; }
       var elistE = events();
       elistE.forEach(function (x) {
         if (x.id !== evIdE) return;
-        x.name = nm; x.date = dt; x.time = tm; x.venue = vn;
+        x.name = nmE; x.date = dtE; x.time = tmE; x.venue = vnE;
         x.desc = ($('#eeDesc').value || '').trim() || x.desc;
         x.types = typesE;
         x.price = typesE[0].price;
+        x.salesFrom = winE.from;
+        x.salesTo = winE.to;
       });
       save(K.events, elistE);
       window.__editEvId = null;
@@ -1753,6 +2256,8 @@
       var venue = ($('#evVenue').value || '').trim();
       var types = readTypeRows().filter(function (t) { return t.name && t.price >= 0 && !isNaN(t.price); });
       if (!types.length) { toast('Bitte mindestens eine Ticketart mit Preis angeben'); return; }
+      var win = readSalesWindow();
+      if (!win.ok) { toast(win.error); return; }
       var price = types[0].price;
       var layout = ($('#evLayout') ? $('#evLayout').value : 'free');
       var tables = layout === 'tables' ? draft.tables.map(function (t) { return { x: t.x, y: t.y, seats: t.seats, shape: t.shape || 'round', z: t.z || 0 }; }) : null;
@@ -1760,7 +2265,7 @@
       var capacity = layout === 'tables' ? planTotal()
         : (layout === 'rows' ? Math.max(1, draft.rowsCount) * Math.max(1, draft.seatsPerRow) : parseInt($('#evCap').value, 10));
       var desc = ($('#evDesc').value || '').trim();
-      if (!name || !date || !time || !venue || !(price >= 0)) return;
+      if (!name || !date || !time || !venue || !(price >= 0)) { toast('Bitte alle Felder ausfüllen'); return; }
       if (layout === 'tables' && (!tables || !tables.length)) { toast('Bitte mindestens einen Tisch in den Saalplan setzen'); return; }
       if (!(capacity > 0)) { toast('Bitte die Anzahl der Plätze angeben'); return; }
       var list = events();
@@ -1777,9 +2282,12 @@
         rowZones: draft.rowZones && draft.rowZones.length ? draft.rowZones : undefined,
         types: types,
         tables: tables || undefined,
-        tag: layout === 'tables' ? 'Tische mit Platznummer' : (layout === 'rows' ? 'Sitzung mit Platznummer' : 'Freie Platzwahl')
+        tag: layout === 'tables' ? 'Tische mit Platznummer' : (layout === 'rows' ? 'Sitzung mit Platznummer' : 'Freie Platzwahl'),
+        salesFrom: win.from,
+        salesTo: win.to
       });
       save(K.events, list);
+      toast('Veranstaltung angelegt');
       location.hash = '#/verein/veranstaltungen';
       return;
     }
@@ -1821,10 +2329,29 @@
     }
   }
 
+  document.addEventListener('input', function (e) {
+    if (!e.target || !e.target.id) return;
+    if (e.target.id === 'evSalesFrom' || e.target.id === 'evSalesTo' || e.target.id === 'evDate' || e.target.id === 'eeDate') {
+      updateSalesPreview();
+    }
+  });
+
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target && e.target.id === 'doorCode') {
       e.preventDefault();
       doDoorCheck();
+      return;
+    }
+    // Pfeiltasten verschieben den ausgewählten Tisch im Saalplan
+    if (document.getElementById('planEdit') && draft.sel >= 0 && /^Arrow/.test(e.key || '')) {
+      var tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      var step = e.shiftKey ? 5 : 1;
+      var ddx = e.key === 'ArrowLeft' ? -step : (e.key === 'ArrowRight' ? step : 0);
+      var ddy = e.key === 'ArrowUp' ? -step : (e.key === 'ArrowDown' ? step : 0);
+      if (!ddx && !ddy) return;
+      e.preventDefault();
+      moveSelected(ddx, ddy);
     }
   });
 

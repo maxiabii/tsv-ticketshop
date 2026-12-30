@@ -3,17 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TSV Reiterswiesen – Karten online kaufen</title>
-<meta name="description" content="Karten für Veranstaltungen des TSV Reiterswiesen online kaufen: Faschingssitzung, Kinderfasching und mehr. Bezahlen, Ticket mit QR-Code erhalten, am Eingang scannen lassen.">
-<meta name="theme-color" content="#7a1020">
-<link rel="stylesheet" href="app.css?v=28">
+<title>TSV Reiterswiesen · Karten online kaufen</title>
+<meta name="description" content="Karten für die Veranstaltungen des TSV Reiterswiesen online kaufen: Platz im Saalplan wählen, online bezahlen, Ticket mit QR-Code aufs Handy. Am Eingang wird der Code gescannt.">
+<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css?v=29">
 <link rel="icon" href="crest-small.png">
 <link rel="apple-touch-icon" href="crest-small.png">
 </head>
 <body>
 
 <div class="demo-banner" id="demoBanner">
-  <strong>Demo</strong> · Beispieldaten, keine echten Zahlungen. Gebaut für den TSV Reiterswiesen.
+  <strong>Demo</strong> Beispieldaten, keine echten Zahlungen. Gebaut für den TSV Reiterswiesen.
 </div>
 
 <header class="site-header">
@@ -26,7 +30,9 @@
       </span>
     </a>
     <nav class="nav">
+      <a class="nav-link" href="#/">Veranstaltungen</a>
       <a class="nav-link" href="#/hilfe">So funktioniert's</a>
+      <a class="btn btn-ghost btn-sm" href="verein.html">Vereinsbereich</a>
     </nav>
   </div>
 </header>
@@ -34,19 +40,40 @@
 <main id="app" class="wrap"></main>
 
 <footer class="site-footer">
-  <div class="wrap footer-inner">
-    <div>
-      <strong>TSV Reiterswiesen</strong><br>
-      <span class="muted">Kartenvorverkauf online – Demo-Version</span>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <div class="footer-brand">
+          <img src="crest.png" alt="">
+          <strong>TSV Reiterswiesen</strong>
+        </div>
+        <p class="muted" style="margin:0;font-size:.86rem;max-width:32ch">
+          Kartenvorverkauf für die Veranstaltungen des TSV Reiterswiesen.
+          Mehrzweckhalle Reiterswiesen.
+        </p>
+      </div>
+      <div>
+        <h4>Shop</h4>
+        <a href="#/">Veranstaltungen</a>
+        <a href="#/hilfe">So funktioniert's</a>
+        <a href="verein.html">Vereinsbereich</a>
+      </div>
+      <div>
+        <h4>Am Veranstaltungstag</h4>
+        <span class="muted" style="display:block;font-size:.86rem;padding:3px 0">Einlass ab 30 Minuten vor Beginn</span>
+        <span class="muted" style="display:block;font-size:.86rem;padding:3px 0">Abendkasse nach Verfügbarkeit</span>
+        <span class="muted" style="display:block;font-size:.86rem;padding:3px 0">Ticket am Handy oder ausgedruckt</span>
+      </div>
     </div>
-    <div class="footer-links">
-      <a href="#/hilfe">So funktioniert's</a>
+    <div class="footer-legal">
+      <span>© 2027 TSV Reiterswiesen · Demo-Version</span>
+      <span>Impressum, Datenschutz und AGB folgen im Echtbetrieb.</span>
     </div>
   </div>
 </footer>
 
 <script src="qrcode.min.js"></script>
 <script src="jsQR.js"></script>
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>

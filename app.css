@@ -904,3 +904,12 @@ thead th:first-child,tbody td:first-child{padding-left:4px}
 .event-layout > *{min-width:0}
 .seat-card{min-width:0; overflow:hidden}
 .seatrows{max-width:100%}
+
+/* Handy: alle Plaetze einer Reihe passen ohne Seitwaerts-Scrollen */
+@media (max-width:620px){
+  .seat{width:19px; height:19px; border-radius:6px; font-size:.56rem}
+  .seat-row{gap:3px}
+  .seat-row .rn{width:26px; font-size:.66rem}
+  .seat-card{padding:18px}
+  .seat-card-head{margin-bottom:12px}
+}

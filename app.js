@@ -526,7 +526,6 @@
           '<p class="lead">Platz im Saalplan aussuchen, online bezahlen, QR-Code am Eingang zeigen. Kein Anstehen an der Abendkasse, keine Zettelwirtschaft.</p>' +
           '<div class="hero-actions">' +
             '<button class="btn btn-primary btn-lg" type="button" data-action="scroll-events">Karten kaufen</button>' +
-            '<a class="btn btn-ghost btn-lg" href="#/hilfe">So funktioniert\'s</a>' +
           '</div>' +
           '<div class="hero-points">' +
             '<span>' + icon('lock') + ' Bezahlung in einer Minute</span>' +
@@ -543,7 +542,6 @@
             ? open.length + (open.length === 1 ? ' Veranstaltung im Vorverkauf' : ' Veranstaltungen im Vorverkauf') + (totalSeats ? ' · ' + totalSeats + ' Karten verfügbar' : '')
             : 'Zurzeit kein laufender Vorverkauf') + '</p>' +
         '</div>' +
-        '<a class="btn btn-ghost btn-sm" href="#/hilfe">So funktioniert\'s</a>' +
       '</div>' +
       grid +
       '<section class="trust-band">' +
